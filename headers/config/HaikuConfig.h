@@ -32,6 +32,11 @@
 #	define __HAIKU_ARCH_ABI				"x86_64"
 #	define __HAIKU_ARCH_X86_64			1
 #	define __HAIKU_ARCH_BITS			64
+#elif defined(__powerpc64__) && defined(__LITTLE_ENDIAN__)
+#	define __HAIKU_ARCH					ppc64le
+#	define __HAIKU_ARCH_ABI				"ppc64le"
+#	define __HAIKU_ARCH_PPC64LE			1
+#	define __HAIKU_ARCH_BITS			64
 #elif defined(__POWERPC__)
 #	define __HAIKU_ARCH					ppc
 #	define __HAIKU_ARCH_ABI				"ppc"
