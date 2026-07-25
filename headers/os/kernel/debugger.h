@@ -15,6 +15,7 @@
 #include <arch/x86/arch_debugger.h>
 #include <arch/x86_64/arch_debugger.h>
 #include <arch/ppc/arch_debugger.h>
+#include <arch/ppc64le/arch_debugger.h>
 #include <arch/m68k/arch_debugger.h>
 #include <arch/mipsel/arch_debugger.h>
 #include <arch/arm/arch_debugger.h>
@@ -27,6 +28,8 @@
 	typedef struct x86_64_debug_cpu_state debug_cpu_state;
 #elif defined(__i386__)
 	typedef struct x86_debug_cpu_state debug_cpu_state;
+#elif defined(__powerpc64__) && defined(__LITTLE_ENDIAN__)
+	typedef struct ppc64le_debug_cpu_state debug_cpu_state;
 #elif defined(__POWERPC__)
 	typedef struct ppc_debug_cpu_state debug_cpu_state;
 #elif defined(__M68K__)
