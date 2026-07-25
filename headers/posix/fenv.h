@@ -9,6 +9,8 @@
 #  include <arch/arm/fenv.h>
 #elif defined(__aarch64__)
 #  include <arch/arm64/fenv.h>
+#elif defined(__powerpc64__) && defined(__LITTLE_ENDIAN__)
+#  include <arch/ppc64le/fenv.h>
 #elif defined(__POWERPC__)
 #  include <arch/ppc/fenv.h>
 #elif (defined(__riscv) && __riscv_xlen == 64)
