@@ -289,6 +289,7 @@ standard_gcc_settings()
 		i?86-*)		targetCpu=x86;;
 		m68k-*)		targetCpu=m68k;;
 		powerpc-*)	targetCpu=ppc;;
+		powerpc64le-*)	targetCpu=ppc64le;;
 		powerpc64-*)	targetCpu=ppc64;;
 		riscv64-*)	targetCpu=riscv64;;
 		sparc64-*)	targetCpu=sparc;;
@@ -712,6 +713,7 @@ supportedTargetArchs="
 	m68k
 	ppc
 	ppc64
+	ppc64le
 	riscv64
 	sparc
 	x86
@@ -764,6 +766,7 @@ while [ $# -gt 0 ] ; do
 				x86_64)		targetMachine=x86_64-unknown-haiku;;
 				ppc)		targetMachine=powerpc-apple-haiku;;
 				ppc64)		targetMachine=powerpc64-unknown-haiku;;
+				ppc64le)	targetMachine=powerpc64le-unknown-haiku;;
 				m68k)		targetMachine=m68k-unknown-haiku;;
 				arm)		targetMachine=arm-unknown-haiku;;
 				arm64)		targetMachine=aarch64-unknown-haiku;;
@@ -826,6 +829,7 @@ while [ $# -gt 0 ] ; do
 				x86_64)		targetMachine=x86_64-unknown-haiku;;
 				ppc)		targetMachine=powerpc-apple-haiku;;
 				ppc64)		targetMachine=powerpc64-unknown-haiku;;
+				ppc64le)	targetMachine=powerpc64le-unknown-haiku;;
 				arm)		targetMachine=arm-unknown-haiku;;
 				arm64)		targetMachine=aarch64-unknown-haiku;;
 				riscv64)	targetMachine=riscv64-unknown-haiku;;

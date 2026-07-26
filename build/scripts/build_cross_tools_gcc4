@@ -82,6 +82,12 @@ powerpc-*)
 	binutilsConfigureArgs="$binutilsConfigureArgs --disable-tls"
 	gccConfigureArgs="$gccConfigureArgs --disable-tls"
 	;;
+powerpc64le-*)
+	binutilsConfigureArgs="--disable-multilib"
+	gccConfigureArgs="--disable-multilib --with-cpu=power9"
+	gdbConfigureArgs="--disable-multilib --disable-werror"
+	gdbTarget="powerpc64le-unknown-elf"
+	;;
 powerpc64-*)
 	binutilsConfigureArgs="--disable-multilib"
 	gccConfigureArgs="--disable-multilib --enable-secureplt"
