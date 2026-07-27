@@ -41,6 +41,7 @@ rule ArchitectureSetup architecture
 		case arm64 : archFlags += -march=armv8-a+crc ;
 		case x86 : archFlags += -march=pentium ;
 		case riscv64 : archFlags += -march=rv64gc ;
+		case ppc64le : archFlags += -mcpu=power9 ;
 	}
 	if $(HAIKU_CC_IS_CLANG_$(architecture)) = 1 {
 		# lld doesn't currently implement R_RISCV_ALIGN relaxation
@@ -241,6 +242,14 @@ rule KernelArchitectureSetup architecture
 			# offset in floppy image (>= sizeof(haiku_loader))
 			HAIKU_BOOT_ARCHIVE_IMAGE_OFFSET = 384 ; # in kB
 
+		case ppc64le :
+			HAIKU_KERNEL_PLATFORM ?= openfirmware ;
+			HAIKU_BOOT_TARGETS += openfirmware ;
+
+			HAIKU_BOOT_FLOPPY_IMAGE_SIZE = 1440 ; # in kB
+			# offset in floppy image (>= sizeof(haiku_loader))
+			HAIKU_BOOT_ARCHIVE_IMAGE_OFFSET = 384 ; # in kB
+
 		case sparc :
 			HAIKU_KERNEL_PLATFORM ?= openfirmware ;
 			HAIKU_BOOT_TARGETS += openfirmware ;
@@ -417,6 +426,18 @@ rule KernelArchitectureSetup architecture
 			# boot time is not fixed.
 			HAIKU_KERNEL_PIC_CCFLAGS = -fPIE ;
 			HAIKU_KERNEL_PIC_LINKFLAGS = -shared -fPIE ;
+
+		case ppc64le :
+			# The kernel saves and restores the FPU, AltiVec and VSX state of
+			# the threads, so it must not use any of those registers itself.
+			# The same goes for the boot loader, which runs before the kernel
+			# has enabled them.
+			HAIKU_KERNEL_CCFLAGS += -msoft-float -mno-altivec -mno-vsx ;
+			HAIKU_KERNEL_C++FLAGS += -msoft-float -mno-altivec -mno-vsx ;
+			HAIKU_BOOT_CCFLAGS += -msoft-float -mno-altivec -mno-vsx ;
+			HAIKU_BOOT_C++FLAGS += -msoft-float -mno-altivec -mno-vsx ;
+			HAIKU_KERNEL_PIC_CCFLAGS = -fpic ;
+			HAIKU_KERNEL_PIC_LINKFLAGS = -shared ;
 
 		case riscv64 :
 			# Kernel lives within any single 2 GiB address space.
