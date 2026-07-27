@@ -177,6 +177,8 @@ switch $(HOST_GCC_MACHINE) {
 	case arm64-* :				HOST_PLATFORM_IS_64_BIT = 1 ;
 	case aarch64-* :			HOST_PLATFORM_IS_64_BIT = 1 ;
 	case riscv64-* :			HOST_PLATFORM_IS_64_BIT = 1 ;
+	case powerpc64le-* :		HOST_PLATFORM_IS_64_BIT = 1 ;
+	case ppc64le-* :			HOST_PLATFORM_IS_64_BIT = 1 ;
 }
 
 # If HAIKU_HOST_USE_32BIT is set, add the required gcc base flag (the LD flag
@@ -250,6 +252,9 @@ if $(HOST_CPU) = arm && $(HOST_PLATFORM_IS_64_BIT) {
 }
 if $(HOST_CPU) = riscv && $(HOST_PLATFORM_IS_64_BIT) {
 	HOST_CPU = riscv64 ;
+}
+if $(HOST_CPU) = ppc && $(HOST_PLATFORM_IS_64_BIT) {
+	HOST_CPU = ppc64le ;
 }
 HOST_ARCH ?= $(HOST_CPU) ;
 HOST_ARCHS = $(HOST_ARCH) ;
