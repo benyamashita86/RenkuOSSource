@@ -9,6 +9,7 @@
 
 #include <string.h>
 
+#include <ByteOrder.h>
 #include <SupportDefs.h>
 
 #include <boot/stage2.h>
@@ -187,6 +188,10 @@ console_init(void)
 			!= sizeof(output)) {
 		return B_ERROR;
 	}
+
+	// property values are big endian
+	input = B_BENDIAN_TO_HOST_INT32(input);
+	output = B_BENDIAN_TO_HOST_INT32(output);
 
 	sConsole.SetHandles(input, output);
 	gConsoleNode = &sConsole;

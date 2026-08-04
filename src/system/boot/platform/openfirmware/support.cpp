@@ -10,6 +10,9 @@
 
 
 #include "support.h"
+
+#include <ByteOrder.h>
+
 #include <platform/openfirmware/openfirmware.h>
 
 
@@ -32,7 +35,7 @@ of_address_cells(intptr_t package) {
 		&address_cells, sizeof(address_cells)) == OF_FAILED)
 		return OF_FAILED;
 
-	return address_cells;
+	return B_BENDIAN_TO_HOST_INT32(address_cells);
 }
 
 
@@ -43,7 +46,7 @@ of_size_cells(intptr_t package) {
 		&size_cells, sizeof(size_cells)) == OF_FAILED)
 		return OF_FAILED;
 
-	return size_cells;
+	return B_BENDIAN_TO_HOST_INT32(size_cells);
 }
 
 
