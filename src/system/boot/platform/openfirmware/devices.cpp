@@ -120,15 +120,20 @@ status_t
 platform_get_boot_partitions(struct stage2_args *args, Node *device,
 	NodeList *list, NodeList *partitionList)
 {
+	// Offer every partition on the boot disk as a boot-partition candidate;
+	// get_boot_file_system() then mounts each in turn and keeps the one that is
+	// a valid Haiku boot volume. The first partition need not be one: on an
+	// Apple Partition Map disk it is the partition map itself, and on a disk
+	// for a PReP firmware it holds the boot loader.
 	NodeIterator iterator = list->GetIterator();
 	boot::Partition *partition = NULL;
+	status_t status = B_ENTRY_NOT_FOUND;
 	while ((partition = (boot::Partition *)iterator.Next()) != NULL) {
-		// ToDo: just take the first partition for now
 		partitionList->Insert(partition);
-		return B_OK;
+		status = B_OK;
 	}
 
-	return B_ENTRY_NOT_FOUND;
+	return status;
 }
 
 
