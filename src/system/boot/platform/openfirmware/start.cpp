@@ -120,7 +120,7 @@ start(void *openFirmwareEntry)
 	if (console_init() != B_OK)
 		return;
 
-#ifdef __powerpc__
+#if defined(__powerpc__) && !defined(__powerpc64__)
 	if ((gMachine & MACHINE_QEMU) != 0)
 		dprintf("OpenBIOS (QEMU?) OpenFirmware machine detected\n");
 	else if ((gMachine & MACHINE_PEGASOS) != 0)
