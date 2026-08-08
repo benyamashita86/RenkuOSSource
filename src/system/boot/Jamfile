@@ -14,11 +14,22 @@ rule BuildOpenFirmwareLoader {
 			BuildCoffLoader $(haikuLoader) : $(bootLoader) ;
 		case ppc64 :
 			BuildCoffLoader $(haikuLoader) : $(bootLoader) ;
+		case ppc64le :
+			BuildElfLoader $(haikuLoader) : $(bootLoader) ;
 		case sparc :
 			BuildAoutLoader $(haikuLoader) : $(bootLoader) ;
 		case * :
 			Exit "Currently unsupported arch:" $(TARGET_ARCH) ;
 	}
+}
+
+
+#
+# ELF haiku_loader creation
+#
+actions BuildElfLoader {
+	$(RM) -f $(1)
+	$(CP) $(2) $(1)
 }
 
 
