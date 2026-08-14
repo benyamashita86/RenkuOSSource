@@ -1,0 +1,3 @@
+/* SPDX-License-Identifier: MIT */
+#define SYSCALL_RETURN_TYPE_ALIGNMENT_TYPE	long
+#define SYSCALL_PARAMETER_ALIGNMENT_TYPE	long

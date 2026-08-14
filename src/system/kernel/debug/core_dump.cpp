@@ -1125,6 +1125,8 @@ private:
 		header.e_machine = EM_X86_64;
 #elif defined(__HAIKU_ARCH_PPC)
 		header.e_machine = EM_PPC64;
+#elif defined(__HAIKU_ARCH_PPC64LE)
+		header.e_machine = EM_PPC64;
 #elif defined(__HAIKU_ARCH_M68K)
 		header.e_machine = EM_68K;
 #elif defined(__HAIKU_ARCH_MIPSEL)
