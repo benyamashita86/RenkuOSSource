@@ -64,7 +64,9 @@ struct iframe {
 	uint64 cr;
 	uint64 xer;
 	uint64 ctr;
+	uint64 fpscr;
 	uint64 r[32];
+	double f[32];
 };
 
 #include <arch/ppc64le/arch_thread_types.h>

@@ -428,15 +428,16 @@ rule KernelArchitectureSetup architecture
 			HAIKU_KERNEL_PIC_LINKFLAGS = -shared -fPIE ;
 
 		case ppc64le :
-			# The kernel saves and restores the FPU, AltiVec and VSX state of
-			# the threads, so it must not use any of those registers itself.
-			HAIKU_KERNEL_CCFLAGS += -msoft-float -mno-altivec -mno-vsx ;
-			HAIKU_KERNEL_C++FLAGS += -msoft-float -mno-altivec -mno-vsx ;
-
-			# The firmware leaves the FPU enabled for the boot loader, but
-			# not the vector units.
-			HAIKU_BOOT_CCFLAGS += -mno-altivec -mno-vsx ;
-			HAIKU_BOOT_C++FLAGS += -mno-altivec -mno-vsx ;
+			# The kernel uses the floating point registers, which are part
+			# of the exception frame, but stays away from the vector units:
+			# it is what saves and restores their state for the threads. The
+			# boot loader does the same, since the firmware only leaves the
+			# FPU enabled.
+			# The 128 bit long double needs VSX, so it has to go as well.
+			HAIKU_KERNEL_CCFLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
+			HAIKU_KERNEL_C++FLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
+			HAIKU_BOOT_CCFLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
+			HAIKU_BOOT_C++FLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
 			HAIKU_KERNEL_PIC_CCFLAGS = -fpic ;
 			HAIKU_KERNEL_PIC_LINKFLAGS = -shared ;
 
