@@ -1,0 +1,118 @@
+/*
+ * Copyright 2026, Haiku, Inc. All rights reserved.
+ * Distributed under the terms of the MIT License.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include <KernelExport.h>
+
+#include <arch/cpu.h>
+#include <boot/kernel_args.h>
+#include <commpage.h>
+#include <elf.h>
+
+
+extern "C" void __ppc64le_setup_system_time(uint64 conversionFactor);
+
+
+status_t
+arch_cpu_preboot_init_percpu(kernel_args* args, int cpu)
+{
+	// The boot loader has figured out the time base frequency. Compute the
+	// factor that turns time base ticks into microseconds, as a 32.32 fixed
+	// point number.
+	if (cpu == 0) {
+		__ppc64le_setup_system_time(((uint64)1000000 << 32)
+			/ args->arch_args.time_base_frequency);
+	}
+
+	return B_OK;
+}
+
+
+status_t
+arch_cpu_init_percpu(kernel_args* args, int cpu)
+{
+	return B_OK;
+}
+
+
+status_t
+arch_cpu_init(kernel_args* args)
+{
+	return B_OK;
+}
+
+
+status_t
+arch_cpu_init_post_vm(kernel_args* args)
+{
+	return B_OK;
+}
+
+
+status_t
+arch_cpu_init_post_modules(kernel_args* args)
+{
+	return B_OK;
+}
+
+
+void
+arch_cpu_sync_icache(void* address, size_t length)
+{
+	if (length == 0)
+		return;
+
+	addr_t start = (addr_t)address & ~((addr_t)CACHE_LINE_SIZE - 1);
+	addr_t end = (addr_t)address + length;
+
+	// Since POWER9 the caches are coherent: one icbi on any address makes
+	// the processor discard all instructions it has already fetched. Flush
+	// the whole range anyway, it is the documented sequence for everything
+	// before that.
+	for (addr_t line = start; line < end; line += CACHE_LINE_SIZE)
+		asm volatile("dcbst 0, %0" : : "r" (line));
+	asm volatile("sync");
+	for (addr_t line = start; line < end; line += CACHE_LINE_SIZE)
+		asm volatile("icbi 0, %0" : : "r" (line));
+	asm volatile("isync");
+}
+
+
+void
+arch_cpu_invalidate_tlb_range(intptr_t context, addr_t start, addr_t end)
+{
+	// TODO: implement once the translation map exists
+}
+
+
+void
+arch_cpu_invalidate_tlb_list(intptr_t context, addr_t pages[], int pageCount)
+{
+	// TODO: implement once the translation map exists
+}
+
+
+void
+arch_cpu_global_tlb_invalidate(void)
+{
+	// TODO: implement once the translation map exists
+}
+
+
+void
+arch_cpu_user_tlb_invalidate(intptr_t context)
+{
+	// TODO: implement once the translation map exists
+}
+
+
+status_t
+arch_cpu_shutdown(bool reboot)
+{
+	// TODO: use the RTAS "power-off" and "system-reboot" calls
+	return B_ERROR;
+}
