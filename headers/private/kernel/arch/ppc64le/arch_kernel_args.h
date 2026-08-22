@@ -26,6 +26,8 @@ typedef struct {
 
 	// physical address of the root of the kernel's radix tree
 	uint64		page_table_root;
+	// physical address and size of the process table
+	addr_range	process_table;
 	// virtual address range of the mapping of the physical memory
 	addr_range	physical_map;
 
