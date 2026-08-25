@@ -106,6 +106,8 @@ boot_arch_cpu_init(void)
 		return B_NO_MEMORY;
 	}
 
+	// the kernel wants to know where it finds the stack, not where we do
+	platform_bootloader_address_to_kernel_address((void*)stack, &stack);
 	gKernelArgs.cpu_kstack[0].start = stack;
 	gKernelArgs.cpu_kstack[0].size = KERNEL_STACK_SIZE
 		+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE;
