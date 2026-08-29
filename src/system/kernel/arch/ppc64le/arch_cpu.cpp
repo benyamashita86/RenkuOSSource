@@ -9,6 +9,7 @@
 #include <KernelExport.h>
 
 #include <arch/cpu.h>
+#include <arch_mmu.h>
 #include <boot/kernel_args.h>
 #include <commpage.h>
 #include <elf.h>
@@ -85,28 +86,32 @@ arch_cpu_sync_icache(void* address, size_t length)
 void
 arch_cpu_invalidate_tlb_range(intptr_t context, addr_t start, addr_t end)
 {
-	// TODO: implement once the translation map exists
+	for (addr_t page = ROUNDDOWN(start, B_PAGE_SIZE); page < end;
+			page += B_PAGE_SIZE) {
+		radix_invalidate_page(page, context);
+	}
 }
 
 
 void
 arch_cpu_invalidate_tlb_list(intptr_t context, addr_t pages[], int pageCount)
 {
-	// TODO: implement once the translation map exists
+	for (int i = 0; i < pageCount; i++)
+		radix_invalidate_page(pages[i], context);
 }
 
 
 void
 arch_cpu_global_tlb_invalidate(void)
 {
-	// TODO: implement once the translation map exists
+	radix_invalidate_address_space(0);
 }
 
 
 void
 arch_cpu_user_tlb_invalidate(intptr_t context)
 {
-	// TODO: implement once the translation map exists
+	radix_invalidate_address_space(context);
 }
 
 

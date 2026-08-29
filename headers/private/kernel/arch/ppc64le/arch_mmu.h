@@ -93,6 +93,34 @@ radix_index(addr_t address, int32 level)
 		& (RADIX_ENTRIES - 1);
 }
 
+
+
+/*!	Removes the translation of a single 4 kB page of the address space with
+	the given PID from the TLBs of all CPUs.
+*/
+static inline void
+radix_invalidate_page(addr_t address, uint32 pid)
+{
+	uint64 rb = address & ~(addr_t)0xfff;
+	uint64 rs = (uint64)pid << 32;
+	asm volatile("ptesync; tlbie %0, %1, 0, 1, 1; eieio; tlbsync; ptesync"
+		: : "r" (rb), "r" (rs) : "memory");
+}
+
+
+/*!	Removes all translations of the address space with the given PID,
+	including the cached upper levels of its tree.
+*/
+static inline void
+radix_invalidate_address_space(uint32 pid)
+{
+	uint64 rb = 0x400;
+		// IS = 1: everything that matches the PID
+	uint64 rs = (uint64)pid << 32;
+	asm volatile("ptesync; tlbie %0, %1, 2, 1, 1; eieio; tlbsync; ptesync"
+		: : "r" (rb), "r" (rs) : "memory");
+}
+
 #endif	// !_ASSEMBLER
 
 
