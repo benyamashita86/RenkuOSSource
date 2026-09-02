@@ -714,3 +714,99 @@ PPC64LEVMTranslationMap::Flush()
 
 	fInvalidPagesCount = 0;
 }
+
+
+//	#pragma mark - PPC64LEVMPhysicalPageMapper
+
+
+// All physical memory is permanently mapped, so there is nothing to do but
+// to compute the address.
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::GetPage(phys_addr_t physicalAddress,
+	addr_t* _virtualAddress, void** _handle)
+{
+	*_virtualAddress = (addr_t)VirtFromPhys(physicalAddress);
+	*_handle = (void*)1;
+	return B_OK;
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::PutPage(addr_t virtualAddress, void* handle)
+{
+	return B_OK;
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::GetPageCurrentCPU(phys_addr_t physicalAddress,
+	addr_t* _virtualAddress, void** _handle)
+{
+	return GetPage(physicalAddress, _virtualAddress, _handle);
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::PutPageCurrentCPU(addr_t virtualAddress,
+	void* handle)
+{
+	return B_OK;
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::GetPageDebug(phys_addr_t physicalAddress,
+	addr_t* _virtualAddress, void** _handle)
+{
+	return GetPage(physicalAddress, _virtualAddress, _handle);
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::PutPageDebug(addr_t virtualAddress, void* handle)
+{
+	return B_OK;
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::MemsetPhysical(phys_addr_t address, int value,
+	phys_size_t length)
+{
+	memset(VirtFromPhys(address), value, length);
+	return B_OK;
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::MemcpyFromPhysical(void* to, phys_addr_t from,
+	size_t length, bool user)
+{
+	if (user)
+		return user_memcpy(to, VirtFromPhys(from), length);
+
+	memcpy(to, VirtFromPhys(from), length);
+	return B_OK;
+}
+
+
+status_t
+PPC64LEVMPhysicalPageMapper::MemcpyToPhysical(phys_addr_t to, const void* from,
+	size_t length, bool user)
+{
+	if (user)
+		return user_memcpy(VirtFromPhys(to), from, length);
+
+	memcpy(VirtFromPhys(to), from, length);
+	return B_OK;
+}
+
+
+void
+PPC64LEVMPhysicalPageMapper::MemcpyPhysicalPage(phys_addr_t to,
+	phys_addr_t from)
+{
+	memcpy(VirtFromPhys(to), VirtFromPhys(from), B_PAGE_SIZE);
+}
