@@ -15,6 +15,8 @@
 #include <vm/vm_types.h>
 #include <vm/VMAddressSpace.h>
 
+#include "PPC64LEVMTranslationMap.h"
+
 
 status_t
 arch_vm_init(kernel_args* args)
@@ -47,7 +49,10 @@ arch_vm_init_post_modules(kernel_args* args)
 void
 arch_vm_aspace_swap(struct VMAddressSpace* from, struct VMAddressSpace* to)
 {
-	// TODO: switch to the radix tree of the new address space (PIDR)
+	// The PID register selects the tree that translates the addresses of the
+	// lower half. The kernel's own addresses don't depend on it.
+	uint64 pid = ((PPC64LEVMTranslationMap*)to->TranslationMap())->PID();
+	asm volatile("mtspr 48, %0; isync" : : "r" (pid));
 }
 
 
