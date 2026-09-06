@@ -255,8 +255,14 @@ mmu_init_for_kernel(void)
 	for (uint32 i = 0; i < gKernelArgs.num_physical_memory_ranges; i++) {
 		const addr_range& range = gKernelArgs.physical_memory_range[i];
 		map_range(KERNEL_BASE + range.start, range.start, range.size,
-			RADIX_PTE_READ | RADIX_PTE_WRITE);
+			RADIX_PTE_READ | RADIX_PTE_WRITE | RADIX_PTE_EXECUTE);
+			// executable, since the exception vectors are entered through
+			// this mapping
 	}
+
+	// The first pages of the physical memory belong to the exception
+	// vectors.
+	insert_physical_allocated_range(0, 0x10000);
 
 	gKernelArgs.arch_args.physical_map.start = KERNEL_BASE;
 	gKernelArgs.arch_args.physical_map.size = physicalEnd;
