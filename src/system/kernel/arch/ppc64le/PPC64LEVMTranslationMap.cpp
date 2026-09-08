@@ -698,6 +698,52 @@ PPC64LEVMTranslationMap::ClearAccessedAndModified(VMArea* area,
 }
 
 
+/*!	The processor does not set the referenced and changed bits on its own
+	here, but raises a storage exception when an access needs one of them. If
+	the page is mapped and the access is allowed, this sets them and returns
+	\c true; the faulting instruction can simply be restarted then.
+	Called by the exception handler, with interrupts disabled.
+*/
+bool
+PPC64LEVMTranslationMap::SetAccessedFlags(addr_t virtualAddress, bool isWrite,
+	bool isExecute, bool isUser)
+{
+	uint64* entry = _LookupEntry(virtualAddress, false, NULL);
+	if (entry == NULL)
+		return false;
+
+	uint64 bits = RADIX_PTE_REFERENCED;
+	if (isWrite)
+		bits |= RADIX_PTE_CHANGED;
+
+	uint64 oldEntry = entry_load(entry);
+	while (true) {
+		if ((oldEntry & RADIX_PTE_VALID) == 0)
+			return false;
+		if (isUser && (oldEntry & RADIX_PTE_PRIVILEGED) != 0)
+			return false;
+		if (isWrite && (oldEntry & RADIX_PTE_WRITE) == 0)
+			return false;
+		if (isExecute && (oldEntry & RADIX_PTE_EXECUTE) == 0)
+			return false;
+		if (!isWrite && !isExecute && (oldEntry & RADIX_PTE_READ) == 0)
+			return false;
+
+		if ((oldEntry & bits) == bits) {
+			// Nothing to add, so the exception has another reason. Unless
+			// another CPU has just been faster.
+			return false;
+		}
+
+		if (entry_compare_exchange(entry, oldEntry, oldEntry | bits))
+			break;
+	}
+
+	radix_invalidate_page(virtualAddress, fPID);
+	return true;
+}
+
+
 void
 PPC64LEVMTranslationMap::Flush()
 {

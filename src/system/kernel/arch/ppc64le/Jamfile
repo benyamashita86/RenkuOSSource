@@ -7,6 +7,7 @@ SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) generic ] ;
 
 KernelMergeObject kernel_arch_ppc64le.o :
 	arch_asm.S
+	arch_exceptions.S
 	arch_commpage.cpp
 	arch_cpu.cpp
 	arch_debug.cpp

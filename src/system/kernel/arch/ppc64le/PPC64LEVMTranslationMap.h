@@ -63,6 +63,9 @@ struct PPC64LEVMTranslationMap : public VMTranslationMap {
 
 	virtual	void				Flush();
 
+			bool				SetAccessedFlags(addr_t virtualAddress,
+									bool isWrite, bool isExecute, bool isUser);
+
 	inline	phys_addr_t			Root() const	{ return fRoot; }
 	inline	uint32				PID() const		{ return fPID; }
 

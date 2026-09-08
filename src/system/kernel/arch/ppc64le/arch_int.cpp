@@ -8,9 +8,40 @@
 
 #include <interrupts.h>
 
+#include <string.h>
+
+#include <arch/cpu.h>
 #include <arch/smp.h>
+#include <arch_mmu.h>
+#include <arch/vm_translation_map.h>
 #include <boot/kernel_args.h>
 #include <kernel.h>
+#include <smp.h>
+#include <thread.h>
+#include <timer.h>
+#include <vm/vm.h>
+#include <vm/vm_priv.h>
+#include <vm/VMAddressSpace.h>
+
+#include "PPC64LEVMTranslationMap.h"
+
+
+extern "C" uint64 ppc64le_hypercall(uint64 opcode, uint64 arg1, uint64 arg2,
+	uint64 arg3, uint64 arg4);
+extern "C" void ppc64le_exception_entry();
+extern "C" void ppc64le_exception_handler(struct iframe* iframe);
+
+extern uint8 ppc64le_exception_vectors;
+extern uint8 ppc64le_exception_vectors_end;
+
+// H_SET_MODE: where and how the processor enters the exception vectors
+static const uint64 kSetModeAddressTranslation = 3;
+static const uint64 kSetModeVectorsAtC000 = 3;
+
+// storage exception reasons, in DSISR for data and SRR1 for instructions
+static const uint64 kStorageFaultIsStore = 0x02000000;
+
+static ppc64le_cpu_exception_context sCPUExceptionContexts[SMP_MAX_CPUS];
 
 
 // The inline versions in arch_int.h shadow these. They are still needed for
@@ -49,8 +80,7 @@ arch_int_are_interrupts_enabled(void)
 }
 
 
-// TODO: The exception vectors, and the interrupt controller (XICS, through
-// hypervisor calls).
+// TODO: the interrupt controller (XICS, through hypervisor calls)
 
 
 void
@@ -79,9 +109,168 @@ arch_int_assign_to_cpu(int32 irq, int32 cpu)
 }
 
 
+struct ppc64le_cpu_exception_context*
+ppc64le_get_cpu_exception_context(int32 cpu)
+{
+	return &sCPUExceptionContexts[cpu];
+}
+
+
+static void
+print_iframe(struct iframe* frame)
+{
+	dprintf("iframe at %p:\n", frame);
+	dprintf("  vector %#" B_PRIx64 "  srr0 %#018" B_PRIx64 "  srr1 %#018"
+		B_PRIx64 "\n", frame->vector, frame->srr0, frame->srr1);
+	dprintf("  dar %#018" B_PRIx64 "  dsisr %#010" B_PRIx64 "  lr %#018"
+		B_PRIx64 "\n", frame->dar, frame->dsisr, frame->lr);
+	dprintf("  ctr %#018" B_PRIx64 "  cr %#010" B_PRIx64 "  xer %#010"
+		B_PRIx64 "\n", frame->ctr, frame->cr, frame->xer);
+	for (int32 i = 0; i < 32; i += 4) {
+		dprintf("  r%-2" B_PRId32 " %#018" B_PRIx64 " %#018" B_PRIx64
+			" %#018" B_PRIx64 " %#018" B_PRIx64 "\n", i, frame->r[i],
+			frame->r[i + 1], frame->r[i + 2], frame->r[i + 3]);
+	}
+}
+
+
+static void
+handle_storage_exception(struct iframe* frame)
+{
+	// For an instruction the faulting address is the one of the
+	// instruction, and the reason comes in SRR1 instead of DSISR.
+	bool isExecute = frame->vector == 0x400;
+	addr_t address = isExecute ? frame->srr0 : frame->dar;
+	bool isWrite = !isExecute && (frame->dsisr & kStorageFaultIsStore) != 0;
+	bool isUser = (frame->srr1 & MSR_PR) != 0;
+
+	// Most of the time it is just the referenced or changed bit missing.
+	VMAddressSpace* addressSpace = IS_KERNEL_ADDRESS(address)
+		? VMAddressSpace::Kernel() : VMAddressSpace::GetCurrent();
+	if (addressSpace != NULL) {
+		bool handled = ((PPC64LEVMTranslationMap*)
+			addressSpace->TranslationMap())->SetAccessedFlags(address,
+				isWrite, isExecute, isUser);
+		if (!IS_KERNEL_ADDRESS(address))
+			addressSpace->Put();
+		if (handled)
+			return;
+	}
+
+	Thread* thread = thread_get_current_thread();
+
+	if (debug_debugger_running()) {
+		// if this CPU or this thread has a fault handler, we're allowed to
+		// be here
+		cpu_ent* cpu = &gCPU[smp_get_current_cpu()];
+		if (cpu->fault_handler != 0) {
+			frame->srr0 = cpu->fault_handler;
+			frame->r[1] = cpu->fault_handler_stack_pointer;
+			return;
+		}
+
+		if (thread != NULL && thread->fault_handler != NULL) {
+			frame->srr0 = (addr_t)thread->fault_handler;
+			return;
+		}
+
+		print_iframe(frame);
+		panic("page fault in debugger without fault handler! Touching "
+			"address %p from ip %p\n", (void*)address, (void*)frame->srr0);
+		return;
+	}
+
+	if ((frame->srr1 & MSR_EE) == 0) {
+		// The interrupts were disabled, so the page fault was not allowed
+		// to happen.
+		if (thread != NULL && thread->fault_handler != NULL) {
+			frame->srr0 = (addr_t)thread->fault_handler;
+			return;
+		}
+
+		print_iframe(frame);
+		panic("page fault, but interrupts were disabled. Touching address "
+			"%p from ip %p\n", (void*)address, (void*)frame->srr0);
+		return;
+	}
+
+	if (thread != NULL && thread->page_faults_allowed < 1) {
+		print_iframe(frame);
+		panic("page fault not allowed at this place. Touching address "
+			"%p from ip %p\n", (void*)address, (void*)frame->srr0);
+		return;
+	}
+
+	enable_interrupts();
+
+	addr_t newIP = 0;
+	vm_page_fault(address, frame->srr0, isWrite, isExecute, isUser, &newIP);
+	if (newIP != 0) {
+		// the fault handler of the thread wants to continue elsewhere
+		frame->srr0 = newIP;
+	}
+
+	disable_interrupts();
+}
+
+
+void
+ppc64le_exception_handler(struct iframe* frame)
+{
+	switch (frame->vector) {
+		case 0x300:	// data storage
+		case 0x400:	// instruction storage
+			handle_storage_exception(frame);
+			break;
+
+		case 0x900:	// decrementer
+			// It keeps interrupting for as long as its value is negative.
+			asm volatile("mtdec %0" : : "r" (0x7fffffffUL));
+			timer_interrupt();
+			break;
+
+		default:
+			print_iframe(frame);
+			panic("unhandled exception %#" B_PRIx64 " at ip %p\n",
+				frame->vector, (void*)frame->srr0);
+			break;
+	}
+}
+
+
 status_t
 arch_int_init(kernel_args* args)
 {
+	// This has to happen before the VM is initialized: as soon as it maps
+	// pages itself, they rely on the storage exceptions to get their
+	// referenced and changed bits.
+
+	// Set up the exception context of the boot CPU, which is all the vectors
+	// know about the kernel.
+	ppc64le_cpu_exception_context* context = &sCPUExceptionContexts[0];
+	uint64 toc;
+	asm volatile("mr %0, 2" : "=r" (toc));
+	context->handler = (addr_t)&ppc64le_exception_entry;
+	context->toc = toc;
+	context->kernel_stack = 0;
+	asm volatile("mtsprg0 %0" : : "r" (context));
+
+	// The vectors go to low memory, where the processor expects them.
+	void* vectors = (void*)(args->arch_args.physical_map.start
+		+ EXCEPTION_VECTORS_PHYSICAL_BASE);
+	size_t size = &ppc64le_exception_vectors_end - &ppc64le_exception_vectors;
+	memcpy(vectors, &ppc64le_exception_vectors, size);
+	arch_cpu_sync_icache(vectors, size);
+
+	// Have exceptions taken with address translation on, which enters the
+	// vectors through our mapping of the physical memory.
+	uint64 status = ppc64le_hypercall(H_SET_MODE, kSetModeVectorsAtC000,
+		kSetModeAddressTranslation, 0, 0);
+	if (status != H_SUCCESS) {
+		panic("the hypervisor refuses to relocate the exception vectors: %"
+			B_PRId64, (int64)status);
+	}
+
 	return B_OK;
 }
 
