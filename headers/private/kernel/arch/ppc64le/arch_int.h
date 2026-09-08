@@ -8,13 +8,57 @@
 #define _KERNEL_ARCH_PPC64LE_INT_H
 
 
-#include <SupportDefs.h>
+#ifndef _ASSEMBLER
+#	include <SupportDefs.h>
+#endif
 
 
 #define NUM_IO_VECTORS	256
 
 
+// The exception vectors are copied to low memory, far away from the kernel,
+// and find everything they need through the structure below. SPRG0 points to
+// the one of the current CPU. The offsets are used by the assembly code.
+#define CPU_EXCEPTION_CONTEXT_R10			0
+#define CPU_EXCEPTION_CONTEXT_R11			8
+#define CPU_EXCEPTION_CONTEXT_R12			16
+#define CPU_EXCEPTION_CONTEXT_LR			24
+#define CPU_EXCEPTION_CONTEXT_HANDLER		32
+#define CPU_EXCEPTION_CONTEXT_TOC			40
+#define CPU_EXCEPTION_CONTEXT_KERNEL_STACK	48
+
+// Where the processor enters the vectors when it has been told to leave
+// address translation on: 0xc000000000004000 plus the offset of the vector.
+// That is physical address 0x4000 in our mapping of the physical memory.
+#define EXCEPTION_VECTORS_PHYSICAL_BASE		0x4000
+
+
 #ifndef _ASSEMBLER
+
+struct ppc64le_cpu_exception_context {
+	// registers the vector code has to free up before it can do anything
+	uint64	scratch_r10;
+	uint64	scratch_r11;
+	uint64	scratch_r12;
+	uint64	scratch_lr;
+
+	uint64	handler;		// the common exception entry in the kernel
+	uint64	toc;			// the kernel's TOC pointer
+	uint64	kernel_stack;	// top of the kernel stack of the current thread,
+							// used when coming from userland
+};
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct ppc64le_cpu_exception_context* ppc64le_get_cpu_exception_context(
+	int32 cpu);
+
+#ifdef __cplusplus
+}
+#endif
+
 
 static inline void
 arch_int_enable_interrupts_inline(void)
