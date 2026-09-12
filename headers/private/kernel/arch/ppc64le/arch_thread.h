@@ -16,6 +16,14 @@ extern "C" {
 #endif
 
 
+void ppc64le_push_iframe(struct iframe_stack* stack, struct iframe* frame);
+void ppc64le_pop_iframe(struct iframe_stack* stack);
+struct iframe* ppc64le_get_user_iframe(void);
+
+void ppc64le_context_switch(void** _oldStackPointer, void* newStackPointer);
+void ppc64le_kernel_thread_root(void);
+
+
 static inline Thread*
 arch_thread_get_current_thread(void)
 {

@@ -16,9 +16,11 @@
 #include <arch/vm_translation_map.h>
 #include <boot/kernel_args.h>
 #include <kernel.h>
+#include <kscheduler.h>
 #include <smp.h>
 #include <thread.h>
 #include <timer.h>
+#include <util/AutoLock.h>
 #include <vm/vm.h>
 #include <vm/vm_priv.h>
 #include <vm/VMAddressSpace.h>
@@ -217,6 +219,10 @@ handle_storage_exception(struct iframe* frame)
 void
 ppc64le_exception_handler(struct iframe* frame)
 {
+	Thread* thread = thread_get_current_thread();
+	if (thread != NULL)
+		ppc64le_push_iframe(&thread->arch_info.iframes, frame);
+
 	switch (frame->vector) {
 		case 0x300:	// data storage
 		case 0x400:	// instruction storage
@@ -235,6 +241,29 @@ ppc64le_exception_handler(struct iframe* frame)
 				frame->vector, (void*)frame->srr0);
 			break;
 	}
+
+	if (thread == NULL)
+		return;
+
+	cpu_status state = disable_interrupts();
+	if (thread->post_interrupt_callback != NULL) {
+		void (*callback)(void*) = thread->post_interrupt_callback;
+		void* data = thread->post_interrupt_data;
+
+		thread->post_interrupt_callback = NULL;
+		thread->post_interrupt_data = NULL;
+
+		restore_interrupts(state);
+
+		callback(data);
+	} else if (thread->cpu->invoke_scheduler) {
+		SpinLocker schedulerLocker(thread->scheduler_lock);
+		scheduler_reschedule(B_THREAD_READY);
+		schedulerLocker.Unlock();
+		restore_interrupts(state);
+	}
+
+	ppc64le_pop_iframe(&thread->arch_info.iframes);
 }
 
 

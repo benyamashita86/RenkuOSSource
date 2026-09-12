@@ -9,6 +9,11 @@
 #include <asm_defs.h>
 
 
+// The frame ppc64le_context_switch() pushes: the frame header, r14 - r31,
+// and f14 - f31. arch_thread.cpp builds the same for new threads.
+#define CONTEXT_SWITCH_FRAME_SIZE	320
+
+
 	.abiversion 2
 
 	.text
@@ -57,3 +62,119 @@ FUNCTION(arch_debug_call_with_fault_handler):
 	mtlr	%r0
 	blr
 FUNCTION_END(arch_debug_call_with_fault_handler)
+
+
+/*	void ppc64le_context_switch(void** _oldStackPointer,
+		void* newStackPointer);
+
+	Saves the registers a function has to preserve on the stack of the
+	current thread, stores its stack pointer, and continues with the thread
+	the new stack pointer belongs to. See arch_thread_init_kthread_stack()
+	for what a thread that has never run finds there.
+*/
+FUNCTION(ppc64le_context_switch):
+	mflr	%r0
+	std	%r0, 16(%r1)
+	mfcr	%r0
+	stw	%r0, 8(%r1)
+	stdu	%r1, -CONTEXT_SWITCH_FRAME_SIZE(%r1)
+
+	std	%r14, 32(%r1)
+	std	%r15, 40(%r1)
+	std	%r16, 48(%r1)
+	std	%r17, 56(%r1)
+	std	%r18, 64(%r1)
+	std	%r19, 72(%r1)
+	std	%r20, 80(%r1)
+	std	%r21, 88(%r1)
+	std	%r22, 96(%r1)
+	std	%r23, 104(%r1)
+	std	%r24, 112(%r1)
+	std	%r25, 120(%r1)
+	std	%r26, 128(%r1)
+	std	%r27, 136(%r1)
+	std	%r28, 144(%r1)
+	std	%r29, 152(%r1)
+	std	%r30, 160(%r1)
+	std	%r31, 168(%r1)
+	stfd	%f14, 176(%r1)
+	stfd	%f15, 184(%r1)
+	stfd	%f16, 192(%r1)
+	stfd	%f17, 200(%r1)
+	stfd	%f18, 208(%r1)
+	stfd	%f19, 216(%r1)
+	stfd	%f20, 224(%r1)
+	stfd	%f21, 232(%r1)
+	stfd	%f22, 240(%r1)
+	stfd	%f23, 248(%r1)
+	stfd	%f24, 256(%r1)
+	stfd	%f25, 264(%r1)
+	stfd	%f26, 272(%r1)
+	stfd	%f27, 280(%r1)
+	stfd	%f28, 288(%r1)
+	stfd	%f29, 296(%r1)
+	stfd	%f30, 304(%r1)
+	stfd	%f31, 312(%r1)
+
+	std	%r1, 0(%r3)
+	mr	%r1, %r4
+
+	ld	%r14, 32(%r1)
+	ld	%r15, 40(%r1)
+	ld	%r16, 48(%r1)
+	ld	%r17, 56(%r1)
+	ld	%r18, 64(%r1)
+	ld	%r19, 72(%r1)
+	ld	%r20, 80(%r1)
+	ld	%r21, 88(%r1)
+	ld	%r22, 96(%r1)
+	ld	%r23, 104(%r1)
+	ld	%r24, 112(%r1)
+	ld	%r25, 120(%r1)
+	ld	%r26, 128(%r1)
+	ld	%r27, 136(%r1)
+	ld	%r28, 144(%r1)
+	ld	%r29, 152(%r1)
+	ld	%r30, 160(%r1)
+	ld	%r31, 168(%r1)
+	lfd	%f14, 176(%r1)
+	lfd	%f15, 184(%r1)
+	lfd	%f16, 192(%r1)
+	lfd	%f17, 200(%r1)
+	lfd	%f18, 208(%r1)
+	lfd	%f19, 216(%r1)
+	lfd	%f20, 224(%r1)
+	lfd	%f21, 232(%r1)
+	lfd	%f22, 240(%r1)
+	lfd	%f23, 248(%r1)
+	lfd	%f24, 256(%r1)
+	lfd	%f25, 264(%r1)
+	lfd	%f26, 272(%r1)
+	lfd	%f27, 280(%r1)
+	lfd	%f28, 288(%r1)
+	lfd	%f29, 296(%r1)
+	lfd	%f30, 304(%r1)
+	lfd	%f31, 312(%r1)
+
+	addi	%r1, %r1, CONTEXT_SWITCH_FRAME_SIZE
+	lwz	%r0, 8(%r1)
+	mtcr	%r0
+	ld	%r0, 16(%r1)
+	mtlr	%r0
+	blr
+FUNCTION_END(ppc64le_context_switch)
+
+
+/*	Where a new kernel thread starts out: the context switch has loaded
+	r14	- the function to call
+	r15	- its argument
+*/
+FUNCTION(ppc64le_kernel_thread_root):
+	mr	%r12, %r14
+	mr	%r3, %r15
+	mtctr	%r12
+	bctrl
+
+	// the function is not supposed to return
+	trap
+FUNCTION_END(ppc64le_kernel_thread_root)
