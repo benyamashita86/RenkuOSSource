@@ -112,11 +112,15 @@ protection_to_entry_flags(uint32 attributes)
 		if ((attributes & B_EXECUTE_AREA) != 0)
 			flags |= RADIX_PTE_EXECUTE;
 	} else {
-		flags |= RADIX_PTE_PRIVILEGED;
+		// Kernel mappings are entered as referenced, and as changed if they
+		// can be written to. Setting those bits takes a storage exception,
+		// and the exception entry code must not cause one itself when it
+		// touches the kernel stack.
+		flags |= RADIX_PTE_PRIVILEGED | RADIX_PTE_REFERENCED;
 		if ((attributes & B_KERNEL_READ_AREA) != 0)
 			flags |= RADIX_PTE_READ;
 		if ((attributes & B_KERNEL_WRITE_AREA) != 0)
-			flags |= RADIX_PTE_READ | RADIX_PTE_WRITE;
+			flags |= RADIX_PTE_READ | RADIX_PTE_WRITE | RADIX_PTE_CHANGED;
 		if ((attributes & B_KERNEL_EXECUTE_AREA) != 0)
 			flags |= RADIX_PTE_EXECUTE;
 	}
@@ -627,6 +631,10 @@ PPC64LEVMTranslationMap::ClearFlags(addr_t virtualAddress, uint32 flags)
 	if (entry == NULL || (entry_load(entry) & RADIX_PTE_VALID) == 0)
 		return B_OK;
 
+	// kernel mappings keep their bits, see protection_to_entry_flags()
+	if ((entry_load(entry) & RADIX_PTE_PRIVILEGED) != 0)
+		return B_OK;
+
 	uint64 bits = 0;
 	if ((flags & PAGE_ACCESSED) != 0)
 		bits |= RADIX_PTE_REFERENCED;
@@ -653,9 +661,16 @@ PPC64LEVMTranslationMap::ClearAccessedAndModified(VMArea* area,
 
 	const uint64 bits = RADIX_PTE_REFERENCED | RADIX_PTE_CHANGED;
 
-	uint64 oldEntry;
+	uint64 oldEntry = entry_load(entry);
+	if ((oldEntry & RADIX_PTE_VALID) != 0
+		&& (oldEntry & RADIX_PTE_PRIVILEGED) != 0) {
+		// Kernel mappings keep their bits, see protection_to_entry_flags().
+		// They always count as accessed.
+		_modified = (oldEntry & RADIX_PTE_CHANGED) != 0;
+		return true;
+	}
+
 	if (unmapIfUnaccessed) {
-		oldEntry = entry_load(entry);
 		while (true) {
 			if ((oldEntry & RADIX_PTE_VALID) == 0)
 				return false;
