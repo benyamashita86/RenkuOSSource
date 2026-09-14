@@ -18,8 +18,12 @@ SECTIONS
 	          *(.sfpr .glink)
 	          *(.rodata .rodata.* .gnu.linkonce.r.*) }
 
+	__text_end = .;
+
 	/* writable data  */
 	. = ALIGN(0x10000);
+
+	__data_begin = .;
 
 	.data : {
 		__ctor_list = .;

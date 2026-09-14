@@ -63,9 +63,19 @@ static const int32 kMaxMemoryRegions = 64;
 
 // GCC defined globals
 extern uint8 __text_begin;
+extern uint8 __text_end;
+extern uint8 __data_begin;
 extern uint8 __stack_top;
 
+// the physical memory that is reserved for the exception vectors
+static const size_t kLowMemorySize = 0x10000;
+
+// what the page tables are allocated from
+static const size_t kTablePoolSize = 2 * 1024 * 1024;
+
 static memory_region sRegions[kMaxMemoryRegions];
+static addr_t sTablePool;
+static addr_t sTablePoolEnd;
 static addr_t sNextVirtualAddress = KERNEL_LOAD_BASE;
 static uint64* sPageTableRoot;
 
@@ -96,29 +106,63 @@ allocate_region(phys_addr_t physicalAddress, size_t size, uint32 protection)
 static void*
 allocate_physical(size_t size, size_t alignment)
 {
-	void* address = of_claim(NULL, size, alignment);
-	if (address == (void*)(addr_t)OF_FAILED)
-		return NULL;
+	while (true) {
+		void* address = of_claim(NULL, size, alignment);
+		if (address == (void*)(addr_t)OF_FAILED)
+			return NULL;
 
-	return address;
+		// The firmware considers the memory it has loaded us through free
+		// again, but the first pages are where the kernel puts its exception
+		// vectors. Whatever lies there stays claimed and unused.
+		if ((addr_t)address >= kLowMemorySize)
+			return address;
+
+		dprintf("not using low memory at %p\n", address);
+	}
 }
 
 
 //	#pragma mark - radix tree
 
 
+/*!	Tells the kernel that the range is in use. There is only room for a few
+	of them in the kernel args, and memory the kernel does not know about gets
+	handed out again, so running out is fatal.
+*/
+static void
+mark_physical_allocated(phys_addr_t address, size_t size)
+{
+	if (insert_physical_allocated_range(address, size) != B_OK)
+		panic("too many allocated physical memory ranges");
+}
+
+
+/*!	The tables come out of a single block of memory, so that they don't take
+	a range each in the kernel args.
+*/
 static uint64*
 allocate_table(size_t entries)
 {
+	if (sTablePool == 0) {
+		sTablePool = (addr_t)allocate_physical(kTablePoolSize,
+			RADIX_ROOT_ENTRIES * sizeof(uint64));
+		if (sTablePool == 0)
+			panic("out of memory for the page tables");
+
+		sTablePoolEnd = sTablePool + kTablePoolSize;
+		mark_physical_allocated(sTablePool, kTablePoolSize);
+	}
+
 	// a table has to be aligned to its size
 	size_t size = entries * sizeof(uint64);
-	uint64* table = (uint64*)allocate_physical(size, size);
-	if (table == NULL)
+	addr_t table = ROUNDUP(sTablePool, size);
+	if (table + size > sTablePoolEnd)
 		panic("out of memory for the page tables");
 
-	memset(table, 0, size);
-	insert_physical_allocated_range((addr_t)table, size);
-	return table;
+	sTablePool = table + size;
+
+	memset((void*)table, 0, size);
+	return (uint64*)table;
 }
 
 
@@ -226,7 +270,8 @@ find_physical_memory_ranges(phys_addr_t& _end)
 
 			dprintf("physical memory: %#" B_PRIx64 " - %#" B_PRIx64 "\n",
 				start, start + size);
-			insert_physical_memory_range(start, size);
+			if (insert_physical_memory_range(start, size) != B_OK)
+				panic("too many physical memory ranges");
 			if (start + size > _end)
 				_end = start + size;
 		}
@@ -262,7 +307,7 @@ mmu_init_for_kernel(void)
 
 	// The first pages of the physical memory belong to the exception
 	// vectors.
-	insert_physical_allocated_range(0, 0x10000);
+	mark_physical_allocated(0, kLowMemorySize);
 
 	gKernelArgs.arch_args.physical_map.start = KERNEL_BASE;
 	gKernelArgs.arch_args.physical_map.size = physicalEnd;
@@ -282,9 +327,11 @@ mmu_init_for_kernel(void)
 		map_range(region.virtual_address, region.physical_address,
 			region.size, flags);
 
-		insert_virtual_allocated_range(region.virtual_address, region.size);
-		insert_physical_allocated_range(region.physical_address,
-			region.size);
+		if (insert_virtual_allocated_range(region.virtual_address,
+				region.size) != B_OK) {
+			panic("too many allocated virtual memory ranges");
+		}
+		mark_physical_allocated(region.physical_address, region.size);
 	}
 
 	// The process table. Its first entry is the one of the kernel, and the
@@ -296,7 +343,7 @@ mmu_init_for_kernel(void)
 		panic("out of memory for the process table");
 
 	memset(processTable, 0, B_PAGE_SIZE);
-	insert_physical_allocated_range((addr_t)processTable, B_PAGE_SIZE);
+	mark_physical_allocated((addr_t)processTable, B_PAGE_SIZE);
 	radix_entry_set(&processTable[0].tree, RADIX_PRTE_TREE_SIZE
 		| (addr_t)sPageTableRoot | RADIX_ROOT_INDEX_BITS);
 
@@ -418,6 +465,18 @@ arch_mmu_init(void)
 	// loader itself has to be part of its address space.
 	addr_t start = ROUNDDOWN((addr_t)&__text_begin, B_PAGE_SIZE);
 	addr_t end = ROUNDUP((addr_t)&__stack_top, B_PAGE_SIZE);
+
+	// The firmware has only claimed the two segments it has loaded. Take
+	// the space between them as well, or it hands that out to us later, in
+	// the middle of what is entered as a single region here.
+	addr_t gapStart = ROUNDUP((addr_t)&__text_end, B_PAGE_SIZE);
+	addr_t gapEnd = ROUNDDOWN((addr_t)&__data_begin, B_PAGE_SIZE);
+	if (gapEnd > gapStart
+		&& of_claim((void*)gapStart, gapEnd - gapStart, 0)
+			!= (void*)gapStart) {
+		panic("failed to claim the boot loader's own memory");
+	}
+
 	if (allocate_region(start, end - start,
 			B_READ_AREA | B_WRITE_AREA | B_EXECUTE_AREA) == NULL) {
 		return B_NO_MEMORY;
