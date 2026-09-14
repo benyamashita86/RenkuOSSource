@@ -95,6 +95,13 @@ radix_index(addr_t address, int32 level)
 
 
 
+// POWER9 has two errata that let a translation survive a tlbie: one leaves it
+// in the ERAT, which takes a second tlbie with PID 0 to get rid of, the other
+// affects stores in flight and takes a repetition of the tlbie. Since nothing
+// here is specific to a processor revision yet, both are always worked
+// around.
+
+
 /*!	Removes the translation of a single 4 kB page of the address space with
 	the given PID from the TLBs of all CPUs.
 */
@@ -103,8 +110,12 @@ radix_invalidate_page(addr_t address, uint32 pid)
 {
 	uint64 rb = address & ~(addr_t)0xfff;
 	uint64 rs = (uint64)pid << 32;
-	asm volatile("ptesync; tlbie %0, %1, 0, 1, 1; eieio; tlbsync; ptesync"
-		: : "r" (rb), "r" (rs) : "memory");
+	uint64 zero = 0;
+	asm volatile("ptesync; tlbie %0, %1, 0, 1, 1;"
+		"ptesync; tlbie %0, %2, 0, 1, 1;"
+		"ptesync; tlbie %0, %1, 0, 1, 1;"
+		"eieio; tlbsync; ptesync"
+		: : "r" (rb), "r" (rs), "r" (zero) : "memory");
 }
 
 
@@ -114,11 +125,17 @@ radix_invalidate_page(addr_t address, uint32 pid)
 static inline void
 radix_invalidate_address_space(uint32 pid)
 {
-	uint64 rb = 0x400;
+	uint64 all = 0x400;
 		// IS = 1: everything that matches the PID
 	uint64 rs = (uint64)pid << 32;
-	asm volatile("ptesync; tlbie %0, %1, 2, 1, 1; eieio; tlbsync; ptesync"
-		: : "r" (rb), "r" (rs) : "memory");
+	uint64 zero = 0;
+	uint64 unused = (((uint64)1 << RADIX_ADDRESS_BITS) - 1) & ~(uint64)0xfff;
+		// any single address will do for the repetition
+	asm volatile("ptesync; tlbie %0, %1, 2, 1, 1;"
+		"ptesync; tlbie %0, %2, 0, 1, 1;"
+		"ptesync; tlbie %3, %1, 0, 1, 1;"
+		"eieio; tlbsync; ptesync"
+		: : "r" (all), "r" (rs), "r" (zero), "r" (unused) : "memory");
 }
 
 #endif	// !_ASSEMBLER
