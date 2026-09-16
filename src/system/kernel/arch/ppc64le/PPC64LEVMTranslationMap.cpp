@@ -404,12 +404,16 @@ PPC64LEVMTranslationMap::Map(addr_t virtualAddress,
 	if (entry == NULL)
 		panic("can't allocate page table");
 
-	// The entry was not valid before, and those are not cached by the TLB,
-	// so there is nothing to invalidate.
-	entry_store(entry, RADIX_PTE_VALID | RADIX_PTE_LEAF | physicalAddress
-		| protection_to_entry_flags(attributes));
+	uint64 oldEntry = entry_exchange(entry, RADIX_PTE_VALID | RADIX_PTE_LEAF
+		| physicalAddress | protection_to_entry_flags(attributes));
 
-	fMapCount++;
+	// Normally the entry was not valid before, and those are not cached by
+	// the TLB. If it was, the old translation has to go.
+	if ((oldEntry & RADIX_PTE_VALID) != 0)
+		_InvalidatePage(virtualAddress);
+	else
+		fMapCount++;
+
 	return B_OK;
 }
 
