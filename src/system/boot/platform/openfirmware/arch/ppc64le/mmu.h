@@ -15,6 +15,7 @@
 
 
 void mmu_init_for_kernel(void);
+void* mmu_allocate_reserved_memory(size_t size);
 
 
 inline addr_t

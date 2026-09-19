@@ -76,6 +76,11 @@ static const size_t kTablePoolSize = 2 * 1024 * 1024;
 static memory_region sRegions[kMaxMemoryRegions];
 static addr_t sTablePool;
 static addr_t sTablePoolEnd;
+
+// memory that is handed to the kernel as allocated, but not mapped
+static const uint32 kMaxReservedRanges = 4;
+static addr_range sReservedRanges[kMaxReservedRanges];
+static uint32 sReservedRangeCount;
 static addr_t sNextVirtualAddress = KERNEL_LOAD_BASE;
 static uint64* sPageTableRoot;
 
@@ -119,6 +124,28 @@ allocate_physical(size_t size, size_t alignment)
 
 		dprintf("not using low memory at %p\n", address);
 	}
+}
+
+
+/*!	Allocates memory that the kernel has to leave alone: it is not part of
+	its address space, and stays out of the hands of its page allocator.
+*/
+void*
+mmu_allocate_reserved_memory(size_t size)
+{
+	if (sReservedRangeCount == kMaxReservedRanges)
+		return NULL;
+
+	size = ROUNDUP(size, B_PAGE_SIZE);
+	void* address = allocate_physical(size, B_PAGE_SIZE);
+	if (address == NULL)
+		return NULL;
+
+	sReservedRanges[sReservedRangeCount].start = (addr_t)address;
+	sReservedRanges[sReservedRangeCount].size = size;
+	sReservedRangeCount++;
+
+	return address;
 }
 
 
@@ -308,6 +335,11 @@ mmu_init_for_kernel(void)
 	// The first pages of the physical memory belong to the exception
 	// vectors.
 	mark_physical_allocated(0, kLowMemorySize);
+
+	for (uint32 i = 0; i < sReservedRangeCount; i++) {
+		mark_physical_allocated(sReservedRanges[i].start,
+			sReservedRanges[i].size);
+	}
 
 	gKernelArgs.arch_args.physical_map.start = KERNEL_BASE;
 	gKernelArgs.arch_args.physical_map.size = physicalEnd;
