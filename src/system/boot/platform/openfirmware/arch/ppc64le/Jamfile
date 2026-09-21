@@ -6,6 +6,8 @@ UsePrivateHeaders kernel [ FDirName kernel arch $(TARGET_KERNEL_ARCH_DIR) ]
 	[ FDirName kernel boot platform $(HAIKU_KERNEL_PLATFORM) ]
 	[ FDirName kernel boot platform $(HAIKU_BOOT_PLATFORM) ] ;
 
+UseLibraryHeaders [ FDirName libfdt ] ;
+
 SubDirC++Flags -fno-rtti ;
 
 local platform ;
@@ -15,9 +17,13 @@ for platform in [ MultiBootSubDirSetup openfirmware ] {
 		BootMergeObject boot_platform_openfirmware_ppc64le.o :
 			arch_start_kernel.S
 			cpu.cpp
+			device_tree.cpp
 			entry.S
 			mmu.cpp
 			start.cpp
+
+			: :
+			[ MultiBootGristFiles boot_fdt.a ]
 		;
 	}
 }

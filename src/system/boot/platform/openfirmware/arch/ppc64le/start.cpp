@@ -19,6 +19,7 @@
 #include <platform_arch.h>
 #include <platform/openfirmware/openfirmware.h>
 
+#include "device_tree.h"
 #include "machine.h"
 #include "mmu.h"
 
@@ -116,6 +117,11 @@ extern "C" status_t
 arch_start_kernel(struct kernel_args* kernelArgs, addr_t kernelEntry,
 	addr_t kernelStackTop)
 {
+	// the last things the firmware is asked for
+	rtas_init();
+	if (fdt_init() != B_OK)
+		panic("failed to flatten the device tree");
+
 	convert_kernel_args();
 	mmu_init_for_kernel();
 
