@@ -178,3 +178,85 @@ FUNCTION(ppc64le_kernel_thread_root):
 	// the function is not supposed to return
 	trap
 FUNCTION_END(ppc64le_kernel_thread_root)
+
+
+/*	void ppc64le_rtas_enter(phys_addr_t arguments, phys_addr_t base,
+		phys_addr_t entry, phys_addr_t returnAddress);
+
+	Calls RTAS, which runs in 32 bit big endian real mode. It returns to the
+	given address in that mode, where ppc64le_rtas_return in low memory gets
+	us back here. Interrupts have to be disabled.
+
+	r3	- arguments
+	r4	- base
+	r5	- entry
+	r6	- returnAddress
+*/
+FUNCTION(ppc64le_rtas_enter):
+	mflr	%r0
+	std	%r0, 16(%r1)
+	stdu	%r1, -256(%r1)
+
+	std	%r2, 32(%r1)
+	std	%r13, 40(%r1)
+	std	%r14, 48(%r1)
+	std	%r15, 56(%r1)
+	std	%r16, 64(%r1)
+	std	%r17, 72(%r1)
+	std	%r18, 80(%r1)
+	std	%r19, 88(%r1)
+	std	%r20, 96(%r1)
+	std	%r21, 104(%r1)
+	std	%r22, 112(%r1)
+	std	%r23, 120(%r1)
+	std	%r24, 128(%r1)
+	std	%r25, 136(%r1)
+	std	%r26, 144(%r1)
+	std	%r27, 152(%r1)
+	std	%r28, 160(%r1)
+	std	%r29, 168(%r1)
+	std	%r30, 176(%r1)
+	std	%r31, 184(%r1)
+	mfcr	%r10
+	std	%r10, 192(%r1)
+
+	// what ppc64le_rtas_return continues with
+	mfmsr	%r15
+	bcl	20, 31, 1f
+1:	mflr	%r14
+	addi	%r14, %r14, 2f - 1b
+
+	mtlr	%r6
+	mtsrr0	%r5
+	li	%r0, 0x1002		// MSR[ME] and MSR[RI], everything else off
+	mtsrr1	%r0
+	rfid
+
+2:	ld	%r2, 32(%r1)
+	ld	%r13, 40(%r1)
+	ld	%r14, 48(%r1)
+	ld	%r15, 56(%r1)
+	ld	%r16, 64(%r1)
+	ld	%r17, 72(%r1)
+	ld	%r18, 80(%r1)
+	ld	%r19, 88(%r1)
+	ld	%r20, 96(%r1)
+	ld	%r21, 104(%r1)
+	ld	%r22, 112(%r1)
+	ld	%r23, 120(%r1)
+	ld	%r24, 128(%r1)
+	ld	%r25, 136(%r1)
+	ld	%r26, 144(%r1)
+	ld	%r27, 152(%r1)
+	ld	%r28, 160(%r1)
+	ld	%r29, 168(%r1)
+	ld	%r30, 176(%r1)
+	ld	%r31, 184(%r1)
+	ld	%r10, 192(%r1)
+	mtcr	%r10
+
+	addi	%r1, %r1, 256
+	ld	%r0, 16(%r1)
+	mtlr	%r0
+	blr
+FUNCTION_END(ppc64le_rtas_enter)

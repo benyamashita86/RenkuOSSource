@@ -32,6 +32,11 @@
 // That is physical address 0x4000 in our mapping of the physical memory.
 #define EXCEPTION_VECTORS_PHYSICAL_BASE		0x4000
 
+// The argument buffer for RTAS calls has to be accessible in real mode, too.
+// It gets the page at this address, in the low memory the boot loader has
+// set aside.
+#define RTAS_ARGUMENTS_PHYSICAL_ADDRESS		0x8000
+
 
 #ifndef _ASSEMBLER
 
