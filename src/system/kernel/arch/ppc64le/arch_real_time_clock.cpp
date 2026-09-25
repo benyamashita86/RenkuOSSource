@@ -8,14 +8,21 @@
 
 #include <arch/real_time_clock.h>
 
+#include <arch_rtas.h>
 #include <real_time_clock.h>
 #include <real_time_data.h>
 #include <smp.h>
 
 
+static int32 sGetTimeToken = -1;
+static int32 sSetTimeToken = -1;
+
+
 status_t
 arch_rtc_init(kernel_args* args, struct real_time_data* data)
 {
+	sGetTimeToken = ppc64le_rtas_token("get-time-of-day");
+	sSetTimeToken = ppc64le_rtas_token("set-time-of-day");
 	return B_OK;
 }
 
@@ -23,15 +30,39 @@ arch_rtc_init(kernel_args* args, struct real_time_data* data)
 uint64
 arch_rtc_get_hw_time(void)
 {
-	// TODO: use the RTAS "get-time-of-day" call
-	return 0;
+	// status, year, month, day, hour, minute, second, nanosecond
+	uint32 values[8];
+	if (ppc64le_rtas_call(sGetTimeToken, 0, NULL, 8, values) != B_OK
+		|| (int32)values[0] != 0) {
+		return 0;
+	}
+
+	struct tm time = {};
+	time.tm_year = values[1] - 1900;
+	time.tm_mon = values[2] - 1;
+	time.tm_mday = values[3];
+	time.tm_hour = values[4];
+	time.tm_min = values[5];
+	time.tm_sec = values[6];
+
+	return rtc_tm_to_secs(&time);
 }
 
 
 void
 arch_rtc_set_hw_time(uint64 seconds)
 {
-	// TODO: use the RTAS "set-time-of-day" call
+	struct tm time;
+	rtc_secs_to_tm(seconds, &time);
+
+	// year, month, day, hour, minute, second, nanosecond
+	uint32 arguments[7] = {
+		(uint32)time.tm_year + 1900, (uint32)time.tm_mon + 1,
+		(uint32)time.tm_mday, (uint32)time.tm_hour, (uint32)time.tm_min,
+		(uint32)time.tm_sec, 0
+	};
+	uint32 status;
+	ppc64le_rtas_call(sSetTimeToken, 7, arguments, 1, &status);
 }
 
 

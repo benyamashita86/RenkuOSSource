@@ -10,6 +10,7 @@
 
 #include <arch/cpu.h>
 #include <arch_mmu.h>
+#include <arch_rtas.h>
 #include <boot/kernel_args.h>
 #include <commpage.h>
 #include <elf.h>
@@ -118,6 +119,18 @@ arch_cpu_user_tlb_invalidate(intptr_t context)
 status_t
 arch_cpu_shutdown(bool reboot)
 {
-	// TODO: use the RTAS "power-off" and "system-reboot" calls
+	uint32 status;
+
+	if (reboot) {
+		ppc64le_rtas_call(ppc64le_rtas_token("system-reboot"), 0, NULL, 1,
+			&status);
+	} else {
+		// both arguments are about powering on again by itself: never
+		uint32 arguments[2] = { (uint32)-1, (uint32)-1 };
+		ppc64le_rtas_call(ppc64le_rtas_token("power-off"), 2, arguments, 1,
+			&status);
+	}
+
+	// only reached if that did not work
 	return B_ERROR;
 }
