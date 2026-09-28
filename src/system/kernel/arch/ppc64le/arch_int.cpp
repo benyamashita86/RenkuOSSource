@@ -141,7 +141,7 @@ handle_storage_exception(struct iframe* frame)
 {
 	// For an instruction the faulting address is the one of the
 	// instruction, and the reason comes in SRR1 instead of DSISR.
-	bool isExecute = frame->vector == 0x400;
+	bool isExecute = frame->vector == 0x400 || frame->vector == 0x480;
 	addr_t address = isExecute ? frame->srr0 : frame->dar;
 	bool isWrite = !isExecute && (frame->dsisr & kStorageFaultIsStore) != 0;
 	bool isUser = (frame->srr1 & MSR_PR) != 0;
@@ -226,6 +226,8 @@ ppc64le_exception_handler(struct iframe* frame)
 	switch (frame->vector) {
 		case 0x300:	// data storage
 		case 0x400:	// instruction storage
+		case 0x380:	// data segment: the address is not a valid one at all
+		case 0x480:	// instruction segment
 			handle_storage_exception(frame);
 			break;
 
