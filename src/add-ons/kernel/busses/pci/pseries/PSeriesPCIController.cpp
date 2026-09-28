@@ -1,0 +1,304 @@
+/*
+ * Copyright 2026, Haiku, Inc. All rights reserved.
+ * Distributed under the terms of the MIT License.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "PSeriesPCIController.h"
+
+#include <string.h>
+
+#include <new>
+
+#include <ByteOrder.h>
+
+#include <arch_rtas.h>
+#include <AutoDeleter.h>
+#include <AutoDeleterDrivers.h>
+
+
+// the "ranges" property of the bridge: the type of an address space
+static const uint32 kRangeTypeMask = 0x03000000;
+static const uint32 kRangeTypeIOPort = 0x01000000;
+static const uint32 kRangeTypeMemory32 = 0x02000000;
+static const uint32 kRangeTypeMemory64 = 0x03000000;
+static const uint32 kRangePrefetchable = 0x40000000;
+
+
+static inline uint64
+read_cells(const uint32* cells, int32 count)
+{
+	uint64 value = 0;
+	for (int32 i = 0; i < count; i++)
+		value = (value << 32) | B_BENDIAN_TO_HOST_INT32(cells[i]);
+
+	return value;
+}
+
+
+/*!	The address RTAS expects for a register in the configuration space. The
+	upper four bits of the offset, which only PCI Express has, go on top.
+*/
+static inline uint32
+config_address(uint8 bus, uint8 device, uint8 function, uint16 offset)
+{
+	return ((uint32)(offset & 0xf00) << 20) | ((uint32)bus << 16)
+		| ((uint32)device << 11) | ((uint32)function << 8) | (offset & 0xff);
+}
+
+
+//	#pragma mark - driver
+
+
+PSeriesPCIController::PSeriesPCIController(device_node* node)
+	:
+	fNode(node),
+	fUnitID(0),
+	fReadConfigToken(-1),
+	fWriteConfigToken(-1)
+{
+}
+
+
+float
+PSeriesPCIController::SupportsDevice(device_node* parent)
+{
+	const char* bus;
+	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false)
+			< B_OK) {
+		return -1.0f;
+	}
+
+	if (strcmp(bus, "fdt") != 0)
+		return 0.0f;
+
+	const char* compatible;
+	if (gDeviceManager->get_attr_string(parent, "fdt/compatible", &compatible,
+			false) < B_OK) {
+		return -1.0f;
+	}
+
+	if (strcmp(compatible, "IBM,Logical_PHB") != 0)
+		return 0.0f;
+
+	return 1.0f;
+}
+
+
+status_t
+PSeriesPCIController::RegisterDevice(device_node* parent)
+{
+	device_attr attrs[] = {
+		{ B_DEVICE_PRETTY_NAME, B_STRING_TYPE,
+			{ .string = "pSeries PCI Host Bridge" } },
+		{ B_DEVICE_FIXED_CHILD, B_STRING_TYPE,
+			{ .string = "bus_managers/pci/root/driver_v1" } },
+		{}
+	};
+
+	return gDeviceManager->register_node(parent,
+		PSERIES_PCI_DRIVER_MODULE_NAME, attrs, NULL, NULL);
+}
+
+
+status_t
+PSeriesPCIController::InitDriver(device_node* node,
+	PSeriesPCIController*& _driver)
+{
+	ObjectDeleter<PSeriesPCIController> driver(
+		new(std::nothrow) PSeriesPCIController(node));
+	if (!driver.IsSet())
+		return B_NO_MEMORY;
+
+	status_t status = driver->_ReadResourceInfo();
+	if (status != B_OK)
+		return status;
+
+	_driver = driver.Detach();
+	return B_OK;
+}
+
+
+void
+PSeriesPCIController::UninitDriver()
+{
+	delete this;
+}
+
+
+status_t
+PSeriesPCIController::_ReadResourceInfo()
+{
+	fReadConfigToken = ppc64le_rtas_token("ibm,read-pci-config");
+	fWriteConfigToken = ppc64le_rtas_token("ibm,write-pci-config");
+	if (fReadConfigToken < 0 || fWriteConfigToken < 0) {
+		dprintf("pseries PCI: RTAS cannot access the configuration space\n");
+		return B_NOT_SUPPORTED;
+	}
+
+	DeviceNodePutter<&gDeviceManager> fdtNode(
+		gDeviceManager->get_parent_node(fNode));
+	fdt_device_module_info* fdtModule;
+	fdt_device* fdtDevice;
+	status_t status = gDeviceManager->get_driver(fdtNode.Get(),
+		(driver_module_info**)&fdtModule, (void**)&fdtDevice);
+	if (status != B_OK)
+		return status;
+
+	// the bus unit ID is the address of the bridge in the device tree
+	int length;
+	const uint32* property = (const uint32*)fdtModule->get_prop(fdtDevice,
+		"reg", &length);
+	if (property == NULL || length < 8)
+		return B_ERROR;
+
+	fUnitID = read_cells(property, 2);
+	dprintf("pseries PCI: bridge with unit ID %#" B_PRIx64 "\n", fUnitID);
+
+	// Each range consists of three cells for the PCI address, the first of
+	// which describes the address space, two for the address on our side,
+	// and two for the size.
+	property = (const uint32*)fdtModule->get_prop(fdtDevice, "ranges",
+		&length);
+	if (property == NULL) {
+		dprintf("pseries PCI: no \"ranges\" property\n");
+		return B_ERROR;
+	}
+
+	int32 count = length / (7 * sizeof(uint32));
+	for (int32 i = 0; i < count; i++, property += 7) {
+		uint32 type = B_BENDIAN_TO_HOST_INT32(property[0]);
+
+		pci_resource_range range = {};
+		range.pci_address = read_cells(property + 1, 2);
+		range.host_address = read_cells(property + 3, 2);
+		range.size = read_cells(property + 5, 2);
+		if ((type & kRangePrefetchable) != 0)
+			range.address_type |= PCI_address_prefetchable;
+
+		switch (type & kRangeTypeMask) {
+			case kRangeTypeIOPort:
+				range.type = B_IO_PORT;
+				break;
+
+			case kRangeTypeMemory32:
+				range.type = B_IO_MEMORY;
+				range.address_type |= PCI_address_type_32;
+				break;
+
+			case kRangeTypeMemory64:
+				range.type = B_IO_MEMORY;
+				range.address_type |= PCI_address_type_64;
+				break;
+
+			default:
+				continue;
+		}
+
+		dprintf("pseries PCI: range %#010" B_PRIx32 ": %#" B_PRIx64
+			" at %#" B_PRIx64 ", size %#" B_PRIx64 "\n", type,
+			(uint64)range.pci_address, (uint64)range.host_address,
+			(uint64)range.size);
+		fResourceRanges.Add(range);
+	}
+
+	return B_OK;
+}
+
+
+//	#pragma mark - PCI controller
+
+
+status_t
+PSeriesPCIController::ReadConfig(uint8 bus, uint8 device, uint8 function,
+	uint16 offset, uint8 size, uint32& _value)
+{
+	if (size != 1 && size != 2 && size != 4)
+		return B_BAD_VALUE;
+
+	uint32 arguments[4] = {
+		config_address(bus, device, function, offset),
+		(uint32)(fUnitID >> 32), (uint32)fUnitID, size
+	};
+	uint32 returnValues[2];
+	status_t status = ppc64le_rtas_call(fReadConfigToken, 4, arguments, 2,
+		returnValues);
+	if (status != B_OK)
+		return status;
+
+	if ((int32)returnValues[0] != 0) {
+		// there is nothing at that address
+		_value = 0xffffffff >> (8 * (4 - size));
+		return B_OK;
+	}
+
+	_value = returnValues[1];
+	return B_OK;
+}
+
+
+status_t
+PSeriesPCIController::WriteConfig(uint8 bus, uint8 device, uint8 function,
+	uint16 offset, uint8 size, uint32 value)
+{
+	if (size != 1 && size != 2 && size != 4)
+		return B_BAD_VALUE;
+
+	uint32 arguments[5] = {
+		config_address(bus, device, function, offset),
+		(uint32)(fUnitID >> 32), (uint32)fUnitID, size, value
+	};
+	uint32 returnValue;
+	status_t status = ppc64le_rtas_call(fWriteConfigToken, 5, arguments, 1,
+		&returnValue);
+	if (status != B_OK)
+		return status;
+
+	return (int32)returnValue == 0 ? B_OK : B_IO_ERROR;
+}
+
+
+status_t
+PSeriesPCIController::GetMaxBusDevices(int32& _count)
+{
+	_count = 32;
+	return B_OK;
+}
+
+
+status_t
+PSeriesPCIController::ReadIrq(uint8 bus, uint8 device, uint8 function,
+	uint8 pin, uint8& _irq)
+{
+	return B_UNSUPPORTED;
+}
+
+
+status_t
+PSeriesPCIController::WriteIrq(uint8 bus, uint8 device, uint8 function,
+	uint8 pin, uint8 irq)
+{
+	return B_UNSUPPORTED;
+}
+
+
+status_t
+PSeriesPCIController::GetRange(uint32 index, pci_resource_range* _range)
+{
+	if (index >= (uint32)fResourceRanges.Count())
+		return B_BAD_INDEX;
+
+	*_range = fResourceRanges[index];
+	return B_OK;
+}
+
+
+status_t
+PSeriesPCIController::Finalize()
+{
+	// TODO: route the interrupts of the devices, through the interrupt map
+	// of the bridge
+	return B_OK;
+}

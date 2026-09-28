@@ -1,0 +1,10 @@
+SubDir HAIKU_TOP src add-ons kernel busses pci pseries ;
+
+SubDirC++Flags -fno-rtti ;
+
+UsePrivateKernelHeaders ;
+
+KernelAddon <pci>pseries :
+	PSeriesPCIController.cpp
+	kernel_interface.cpp
+;
