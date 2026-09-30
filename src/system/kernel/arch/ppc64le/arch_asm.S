@@ -35,6 +35,25 @@ FUNCTION(ppc64le_hypercall):
 FUNCTION_END(ppc64le_hypercall)
 
 
+/*	uint64 ppc64le_hypercall_result(uint64 opcode, uint64 arg1, uint64 arg2,
+		uint64 arg3, uint64* _result);
+
+	Like ppc64le_hypercall(), for the calls that return a value besides their
+	status.
+*/
+FUNCTION(ppc64le_hypercall_result):
+	mfcr	%r0
+	stw	%r0, 8(%r1)
+	std	%r7, -8(%r1)
+	sc	1
+	ld	%r7, -8(%r1)
+	std	%r4, 0(%r7)
+	lwz	%r0, 8(%r1)
+	mtcrf	0xff, %r0
+	blr
+FUNCTION_END(ppc64le_hypercall_result)
+
+
 /*	void arch_debug_call_with_fault_handler(cpu_ent* cpu, jmp_buf jumpBuffer,
 		void (*function)(void*), void* parameter);
 

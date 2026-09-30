@@ -13,6 +13,7 @@
 #include <arch/cpu.h>
 #include <arch/smp.h>
 #include <arch_mmu.h>
+#include <arch_rtas.h>
 #include <arch/vm_translation_map.h>
 #include <boot/kernel_args.h>
 #include <kernel.h>
@@ -30,6 +31,8 @@
 
 extern "C" uint64 ppc64le_hypercall(uint64 opcode, uint64 arg1, uint64 arg2,
 	uint64 arg3, uint64 arg4);
+extern "C" uint64 ppc64le_hypercall_result(uint64 opcode, uint64 arg1,
+	uint64 arg2, uint64 arg3, uint64* _result);
 extern "C" void ppc64le_exception_entry();
 extern "C" void ppc64le_exception_handler(struct iframe* iframe);
 
@@ -44,6 +47,18 @@ static const uint64 kSetModeVectorsAtC000 = 3;
 static const uint64 kStorageFaultIsStore = 0x02000000;
 
 static ppc64le_cpu_exception_context sCPUExceptionContexts[SMP_MAX_CPUS];
+
+// the sources the vectors stand for; the first ones are not handed out, so
+// that 0 never looks like a valid interrupt line
+static const int32 kFirstSourceVector = 16;
+static uint32 sSources[NUM_IO_VECTORS];
+static spinlock sSourcesLock = B_SPINLOCK_INITIALIZER;
+
+// the source number in what the hypervisor reports as pending
+static const uint32 kSourceMask = 0x00ffffff;
+// TODO: the interrupt server of the boot CPU, see "ibm,ppc-interrupt-server#s"
+static const uint32 kInterruptServer = 0;
+static const uint32 kSourcePriority = 5;
 
 
 // The inline versions in arch_int.h shadow these. They are still needed for
@@ -82,18 +97,104 @@ arch_int_are_interrupts_enabled(void)
 }
 
 
-// TODO: the interrupt controller (XICS, through hypervisor calls)
+//	#pragma mark - interrupt controller
+
+
+// The interrupt controller of a logical partition is XICS: the pending
+// interrupt is fetched from and acknowledged to the hypervisor, and the
+// sources are configured through RTAS.
+
+
+/*!	Sets the priority below which interrupts are held back. 0xff lets all
+	of them through.
+*/
+static void
+xics_set_priority(uint8 priority)
+{
+	ppc64le_hypercall(H_CPPR, priority, 0, 0, 0);
+}
+
+
+int32
+ppc64le_allocate_interrupt_vector(uint32 source)
+{
+	InterruptsSpinLocker locker(sSourcesLock);
+
+	int32 free = -1;
+	for (int32 i = kFirstSourceVector; i < NUM_IO_VECTORS; i++) {
+		if (sSources[i] == source)
+			return i;
+		if (sSources[i] == 0 && free < 0)
+			free = i;
+	}
+
+	if (free >= 0)
+		sSources[free] = source;
+
+	return free;
+}
+
+
+static void
+handle_external_interrupt()
+{
+	// This accepts the most favored pending interrupt, and raises the
+	// priority to its own until it is acknowledged.
+	uint64 pending = 0;
+	if (ppc64le_hypercall_result(H_XIRR, 0, 0, 0, &pending) != H_SUCCESS)
+		return;
+
+	uint32 source = pending & kSourceMask;
+	if (source == 0)
+		return;
+
+	int32 vector = -1;
+	for (int32 i = kFirstSourceVector; i < NUM_IO_VECTORS; i++) {
+		if (sSources[i] == source) {
+			vector = i;
+			break;
+		}
+	}
+
+	if (vector >= 0)
+		io_interrupt_handler(vector, B_LEVEL_TRIGGERED);
+	else
+		dprintf("interrupt from unknown source %#" B_PRIx32 "\n", source);
+
+	ppc64le_hypercall(H_EOI, pending, 0, 0, 0);
+}
 
 
 void
 arch_int_enable_io_interrupt(int32 irq)
 {
+	if (irq < kFirstSourceVector || irq >= NUM_IO_VECTORS
+		|| sSources[irq] == 0) {
+		return;
+	}
+
+	// source, interrupt server, priority
+	uint32 arguments[3] = { sSources[irq], kInterruptServer, kSourcePriority };
+	uint32 status;
+	ppc64le_rtas_call(ppc64le_rtas_token("ibm,set-xive"), 3, arguments, 1,
+		&status);
+	ppc64le_rtas_call(ppc64le_rtas_token("ibm,int-on"), 1, arguments, 1,
+		&status);
 }
 
 
 void
 arch_int_disable_io_interrupt(int32 irq)
 {
+	if (irq < kFirstSourceVector || irq >= NUM_IO_VECTORS
+		|| sSources[irq] == 0) {
+		return;
+	}
+
+	uint32 source = sSources[irq];
+	uint32 status;
+	ppc64le_rtas_call(ppc64le_rtas_token("ibm,int-off"), 1, &source, 1,
+		&status);
 }
 
 
@@ -231,6 +332,10 @@ ppc64le_exception_handler(struct iframe* frame)
 			handle_storage_exception(frame);
 			break;
 
+		case 0x500:	// external interrupt
+			handle_external_interrupt();
+			break;
+
 		case 0x900:	// decrementer
 			// It keeps interrupting for as long as its value is negative.
 			asm volatile("mtdec %0" : : "r" (0x7fffffffUL));
@@ -309,6 +414,8 @@ arch_int_init(kernel_args* args)
 status_t
 arch_int_init_post_vm(kernel_args* args)
 {
+	// accept external interrupts of any priority
+	xics_set_priority(0xff);
 	return B_OK;
 }
 

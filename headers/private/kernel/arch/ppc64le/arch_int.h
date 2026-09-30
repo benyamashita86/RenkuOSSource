@@ -60,6 +60,12 @@ extern "C" {
 struct ppc64le_cpu_exception_context* ppc64le_get_cpu_exception_context(
 	int32 cpu);
 
+// The interrupt sources of the machine have numbers of their own, which are
+// too large to be used as vectors. This returns the vector for a source,
+// assigning one if it has none yet, or a negative value if there is none
+// left.
+int32 ppc64le_allocate_interrupt_vector(uint32 source);
+
 #ifdef __cplusplus
 }
 #endif
