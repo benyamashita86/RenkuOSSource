@@ -14,6 +14,7 @@
 
 #include <ByteOrder.h>
 
+#include <arch/int.h>
 #include <arch_rtas.h>
 #include <AutoDeleter.h>
 #include <AutoDeleterDrivers.h>
@@ -295,10 +296,117 @@ PSeriesPCIController::GetRange(uint32 index, pci_resource_range* _range)
 }
 
 
+/*!	Looks up the interrupt source the given function is wired to in the
+	interrupt map of the host bridge, and enters the vector that stands for it
+	as its interrupt line. \a bridge is the PCI-to-PCI bridge the function sits
+	behind, or \c NULL on the root bus.
+*/
+void
+PSeriesPCIController::_RouteInterrupt(fdt_device_module_info* fdtModule,
+	struct fdt_interrupt_map* interruptMap, uint8 bus, uint8 device,
+	uint8 function, const bridge_path* bridge)
+{
+	uint32 pin = gPCI->read_pci_config(bus, device, function,
+		PCI_interrupt_pin, 1);
+	if (pin == 0 || pin > 4)
+		return;
+
+	// The map describes the root bus only. A function behind a bridge shares
+	// the bridge's pins: its pin is turned into the one of the bridge as the
+	// PCI-to-PCI bridge specification lays down, up to the root bus.
+	uint8 mapBus = bus;
+	uint8 mapDevice = device;
+	uint8 mapFunction = function;
+	for (; bridge != NULL; bridge = bridge->parent) {
+		pin = (pin - 1 + mapDevice) % 4 + 1;
+		mapBus = bridge->bus;
+		mapDevice = bridge->device;
+		mapFunction = bridge->function;
+	}
+
+	uint32 address = ((uint32)mapBus << 16) | ((uint32)mapDevice << 11)
+		| ((uint32)mapFunction << 8);
+	uint32 source = fdtModule->lookup_interrupt_map(interruptMap, address,
+		pin);
+	if (source == 0xffffffff) {
+		dprintf("pseries PCI: no interrupt for %u:%u:%u, pin %" B_PRIu32
+			"\n", bus, device, function, pin);
+		return;
+	}
+
+	int32 vector = ppc64le_allocate_interrupt_vector(source);
+	if (vector < 0) {
+		dprintf("pseries PCI: out of interrupt vectors\n");
+		return;
+	}
+
+	dprintf("pseries PCI: %u:%u:%u uses interrupt source %#" B_PRIx32
+		", vector %" B_PRId32 "\n", bus, device, function, source, vector);
+	gPCI->update_interrupt_line(bus, device, function, vector);
+}
+
+
+/*!	Routes the interrupts of every function on \a bus, and on the buses behind
+	the bridges found there. \a bridge is the one \a bus hangs off, or \c NULL
+	for the root bus.
+*/
+void
+PSeriesPCIController::_RouteBus(fdt_device_module_info* fdtModule,
+	struct fdt_interrupt_map* interruptMap, uint8 bus,
+	const bridge_path* bridge)
+{
+	for (uint8 device = 0; device < 32; device++) {
+		uint32 vendorID = gPCI->read_pci_config(bus, device, 0, PCI_vendor_id,
+			2);
+		if (vendorID == 0xffff)
+			continue;
+
+		uint32 headerType = gPCI->read_pci_config(bus, device, 0,
+			PCI_header_type, 1);
+		uint8 functionCount = (headerType & PCI_multifunction) != 0 ? 8 : 1;
+		for (uint8 function = 0; function < functionCount; function++) {
+			_RouteInterrupt(fdtModule, interruptMap, bus, device, function,
+				bridge);
+
+			headerType = gPCI->read_pci_config(bus, device, function,
+				PCI_header_type, 1);
+			if ((headerType & PCI_header_type_mask)
+					!= PCI_header_type_PCI_to_PCI_bridge) {
+				continue;
+			}
+
+			// The bus manager has numbered the buses: the one behind a bridge
+			// always has a higher number than the bridge's own, which rules
+			// out going round in circles.
+			uint32 secondaryBus = gPCI->read_pci_config(bus, device, function,
+				PCI_secondary_bus, 1);
+			if (secondaryBus <= bus)
+				continue;
+
+			bridge_path path = { bus, device, function, bridge };
+			_RouteBus(fdtModule, interruptMap, secondaryBus, &path);
+		}
+	}
+}
+
+
 status_t
 PSeriesPCIController::Finalize()
 {
-	// TODO: route the interrupts of the devices, through the interrupt map
-	// of the bridge
+	DeviceNodePutter<&gDeviceManager> fdtNode(
+		gDeviceManager->get_parent_node(fNode));
+	fdt_device_module_info* fdtModule;
+	fdt_device* fdtDevice;
+	status_t status = gDeviceManager->get_driver(fdtNode.Get(),
+		(driver_module_info**)&fdtModule, (void**)&fdtDevice);
+	if (status != B_OK)
+		return status;
+
+	struct fdt_interrupt_map* interruptMap
+		= fdtModule->get_interrupt_map(fdtDevice);
+	if (interruptMap == NULL)
+		return B_OK;
+
+	_RouteBus(fdtModule, interruptMap, 0, NULL);
 	return B_OK;
 }

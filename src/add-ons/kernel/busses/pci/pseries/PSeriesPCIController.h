@@ -22,6 +22,15 @@
 // its "bus unit ID".
 class PSeriesPCIController {
 public:
+	// A PCI-to-PCI bridge on the way from the root bus to a device, and the
+	// bridges above it.
+	struct bridge_path {
+		uint8				bus;
+		uint8				device;
+		uint8				function;
+		const bridge_path*	parent;
+	};
+
 								PSeriesPCIController(device_node* node);
 
 	static	float				SupportsDevice(device_node* parent);
@@ -47,6 +56,14 @@ public:
 
 private:
 			status_t			_ReadResourceInfo();
+			void				_RouteInterrupt(
+									fdt_device_module_info* fdtModule,
+									struct fdt_interrupt_map* interruptMap,
+									uint8 bus, uint8 device, uint8 function,
+									const bridge_path* bridge);
+			void				_RouteBus(fdt_device_module_info* fdtModule,
+									struct fdt_interrupt_map* interruptMap,
+									uint8 bus, const bridge_path* bridge);
 
 private:
 			device_node*		fNode;
