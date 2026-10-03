@@ -1517,7 +1517,10 @@ PCI::_GetBarInfo(PCIDev *dev, uint8 offset, uint32 &_ramAddress,
 	size &= ((uint64)0xffffffff << 32) | mask;
 
 	size = _BarSize(size);
-	uint64 ramAddress = pci_ram_address(pciAddress);
+	// An I/O port keeps its number: the port access functions find the
+	// range it lies in themselves.
+	uint64 ramAddress = (flags & PCI_address_space) != 0
+		? pciAddress : pci_ram_address(pciAddress);
 
 	_ramAddress = ramAddress;
 	_pciAddress = pciAddress;
