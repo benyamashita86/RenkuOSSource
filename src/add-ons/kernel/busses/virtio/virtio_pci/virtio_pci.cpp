@@ -704,6 +704,16 @@ init_bus(device_node* node, void** bus_cookie)
 	bus->virtio1 = pciInfo->device_id >= VIRTIO_PCI_DEVICEID_MODERN_MIN
 		&& pciInfo->device_id <= VIRTIO_PCI_DEVICEID_MODERN_MAX;
 
+	if (!bus->virtio1) {
+		// A transitional device offers the modern interface as well, and
+		// that is the one to prefer. The legacy one keeps the device
+		// configuration in what the host takes for the byte order of the
+		// guest, which it gets wrong for a little endian PowerPC guest.
+		struct virtio_pci_cap common;
+		bus->virtio1 = virtio_pci_find_capability(bus,
+			VIRTIO_PCI_CAP_COMMON_CFG, &common, sizeof(common)) == B_OK;
+	}
+
 	if (bus->virtio1) {
 		struct virtio_pci_cap common, isr, deviceCap;
 		struct virtio_pci_notify_cap notify;
