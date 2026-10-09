@@ -414,6 +414,10 @@ arch_int_init(kernel_args* args)
 status_t
 arch_int_init_post_vm(kernel_args* args)
 {
+	// All vectors stand for interrupt lines, see
+	// ppc64le_allocate_interrupt_vector().
+	reserve_io_interrupt_vectors(NUM_IO_VECTORS, 0, INTERRUPT_TYPE_IRQ);
+
 	// accept external interrupts of any priority
 	xics_set_priority(0xff);
 	return B_OK;
