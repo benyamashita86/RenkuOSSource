@@ -18,12 +18,13 @@ struct iframe_stack {
 	int32	index;
 };
 
-// floating point, AltiVec and VSX state of a thread
-struct arch_fpu_context {
-	uint64	vsr[64][2];
-	uint64	fpscr;
-	uint32	vscr;
-	uint32	vrsave;
+// The AltiVec registers of a thread. The kernel does not use them, so they
+// only have to be saved when another thread gets to run. The floating point
+// registers are in the iframe.
+struct arch_vector_context {
+	uint64	v[32][2];
+	uint64	vscr[2];
+	uint64	vrsave;
 } __attribute__((aligned(16)));
 
 // architecture specific thread info
@@ -34,7 +35,7 @@ struct arch_thread {
 	// used to track interrupts on this thread
 	struct iframe_stack	iframes;
 
-	struct arch_fpu_context fpu;
+	struct arch_vector_context vector;
 };
 
 struct arch_team {

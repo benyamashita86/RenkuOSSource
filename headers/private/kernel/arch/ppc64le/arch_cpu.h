@@ -67,6 +67,9 @@ struct iframe {
 	uint64 fpscr;
 	uint64 r[32];
 	double f[32];
+	uint64 vsr_low[32];
+		// the other halves of the VSX registers the floating point registers
+		// are part of, only saved when the exception comes from userland
 };
 
 #include <arch/ppc64le/arch_thread_types.h>

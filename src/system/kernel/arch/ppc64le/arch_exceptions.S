@@ -44,7 +44,8 @@
 #define IFRAME_FPSCR		136
 #define IFRAME_R(n)			(144 + (n) * 8)
 #define IFRAME_F(n)			(400 + (n) * 8)
-#define EXCEPTION_FRAME_SIZE	656
+#define IFRAME_VSR_LOW(n)	(656 + (n) * 8)
+#define EXCEPTION_FRAME_SIZE	912
 
 // With the ELFv2 ABI a function may use the 288 bytes below the stack pointer
 // without moving it, so that is off limits when the kernel was interrupted.
@@ -357,9 +358,11 @@ FUNCTION(ppc64le_exception_entry):
 
 	// Everything another exception would destroy is saved now. Declare us
 	// recoverable again, and turn the FPU on: the kernel uses it, so its
-	// registers are part of the frame.
+	// registers are part of the frame. The vector registers it leaves alone,
+	// but it has to be able to get at them.
 	mfmsr	%r3
 	ori	%r3, %r3, 0x2002		// MSR[FP] and MSR[RI]
+	oris	%r3, %r3, 0x0280		// MSR[VEC] and MSR[VSX]
 	mtmsrd	%r3
 	isync
 
@@ -395,6 +398,18 @@ FUNCTION(ppc64le_exception_entry):
 	stfd	%f29, IFRAME_F(29)(%r1)
 	stfd	%f30, IFRAME_F(30)(%r1)
 	stfd	%f31, IFRAME_F(31)(%r1)
+
+	// A floating point register is one half of a VSX register, and whatever
+	// writes to it leaves the other half undefined. Userland uses these, so
+	// they have to be saved before anything of that kind is done.
+	andi.	%r0, %r4, 0x4000		// MSR[PR]
+	beq	3f
+	.irp	n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, \
+		18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+	mfvsrld	%r5, \n
+	std	%r5, IFRAME_VSR_LOW(\n)(%r1)
+	.endr
+3:
 	mffs	%f0
 	stfd	%f0, IFRAME_FPSCR(%r1)
 
@@ -418,6 +433,11 @@ FUNCTION(ppc64le_exception_return):
 
 	lfd	%f0, IFRAME_FPSCR(%r1)
 	mtfsf	0xff, %f0
+
+	ld	%r4, IFRAME_SRR1(%r1)
+	andi.	%r0, %r4, 0x4000		// MSR[PR]
+	bne	1f
+
 	lfd	%f0, IFRAME_F(0)(%r1)
 	lfd	%f1, IFRAME_F(1)(%r1)
 	lfd	%f2, IFRAME_F(2)(%r1)
@@ -450,6 +470,17 @@ FUNCTION(ppc64le_exception_return):
 	lfd	%f29, IFRAME_F(29)(%r1)
 	lfd	%f30, IFRAME_F(30)(%r1)
 	lfd	%f31, IFRAME_F(31)(%r1)
+	b	2f
+
+	// Userland gets both halves of its VSX registers back.
+1:
+	.irp	n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, \
+		18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+	ld	%r3, IFRAME_F(\n)(%r1)
+	ld	%r4, IFRAME_VSR_LOW(\n)(%r1)
+	mtvsrdd	\n, %r3, %r4
+	.endr
+2:
 
 	ld	%r3, IFRAME_SRR0(%r1)
 	ld	%r4, IFRAME_SRR1(%r1)

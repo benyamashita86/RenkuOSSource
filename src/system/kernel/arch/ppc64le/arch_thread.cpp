@@ -15,6 +15,7 @@
 #include <boot/stage2.h>
 #include <kernel.h>
 #include <smp.h>
+#include <team.h>
 #include <thread.h>
 #include <vm/vm_types.h>
 #include <vm/VMAddressSpace.h>
@@ -149,6 +150,13 @@ arch_thread_context_switch(Thread* from, Thread* to)
 			->PID();
 		asm volatile("mtspr 48, %0; isync" : : "r" (pid));
 	}
+
+	// Only threads with a userland have something in the vector registers.
+	Team* kernelTeam = team_get_kernel_team();
+	if (from->team != kernelTeam)
+		ppc64le_save_vector_context(&from->arch_info.vector);
+	if (to->team != kernelTeam)
+		ppc64le_restore_vector_context(&to->arch_info.vector);
 
 	ppc64le_context_switch(&from->arch_info.sp, to->arch_info.sp);
 }

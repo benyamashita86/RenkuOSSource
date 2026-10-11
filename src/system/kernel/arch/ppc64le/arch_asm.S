@@ -13,6 +13,10 @@
 // and f14 - f31. arch_thread.cpp builds the same for new threads.
 #define CONTEXT_SWITCH_FRAME_SIZE	320
 
+// struct arch_vector_context, after its 32 registers
+#define VECTOR_CONTEXT_VSCR		512
+#define VECTOR_CONTEXT_VRSAVE	528
+
 
 	.abiversion 2
 
@@ -279,3 +283,39 @@ FUNCTION(ppc64le_rtas_enter):
 	mtlr	%r0
 	blr
 FUNCTION_END(ppc64le_rtas_enter)
+
+
+/*	void ppc64le_save_vector_context(struct arch_vector_context* context);
+
+	Stores the AltiVec registers of the thread that is running.
+*/
+FUNCTION(ppc64le_save_vector_context):
+	.irp	n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, \
+		18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+	stxv	32 + \n, 16 * \n(%r3)
+	.endr
+
+	// the status and control register can only be moved to another vector
+	// register
+	mfvscr	%v0
+	stxv	32, VECTOR_CONTEXT_VSCR(%r3)
+	mfspr	%r4, 256			// VRSAVE
+	std	%r4, VECTOR_CONTEXT_VRSAVE(%r3)
+	blr
+FUNCTION_END(ppc64le_save_vector_context)
+
+
+/*	void ppc64le_restore_vector_context(struct arch_vector_context* context);
+*/
+FUNCTION(ppc64le_restore_vector_context):
+	lxv	32, VECTOR_CONTEXT_VSCR(%r3)
+	mtvscr	%v0
+	ld	%r4, VECTOR_CONTEXT_VRSAVE(%r3)
+	mtspr	256, %r4			// VRSAVE
+
+	.irp	n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, \
+		18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+	lxv	32 + \n, 16 * \n(%r3)
+	.endr
+	blr
+FUNCTION_END(ppc64le_restore_vector_context)

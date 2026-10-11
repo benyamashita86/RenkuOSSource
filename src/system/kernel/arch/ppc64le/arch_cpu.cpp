@@ -22,6 +22,10 @@ extern "C" void __ppc64le_setup_system_time(uint64 conversionFactor);
 status_t
 arch_cpu_preboot_init_percpu(kernel_args* args, int cpu)
 {
+	// The kernel does not use the vector registers, but saves and restores
+	// those of userland.
+	set_msr(get_msr() | MSR_FP | MSR_VEC | MSR_VSX);
+
 	// The boot loader has figured out the time base frequency. Compute the
 	// factor that turns time base ticks into microseconds, as a 32.32 fixed
 	// point number.

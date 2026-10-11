@@ -22,6 +22,8 @@ struct iframe* ppc64le_get_user_iframe(void);
 
 void ppc64le_context_switch(void** _oldStackPointer, void* newStackPointer);
 void ppc64le_kernel_thread_root(void);
+void ppc64le_save_vector_context(struct arch_vector_context* context);
+void ppc64le_restore_vector_context(struct arch_vector_context* context);
 
 
 static inline Thread*
