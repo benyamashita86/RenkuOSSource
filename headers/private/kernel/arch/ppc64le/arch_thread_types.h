@@ -36,6 +36,10 @@ struct arch_thread {
 	struct iframe_stack	iframes;
 
 	struct arch_vector_context vector;
+
+	// what the first argument of the system call being executed was, in case
+	// it has to be restarted
+	uint64	syscall_argument;
 };
 
 struct arch_team {

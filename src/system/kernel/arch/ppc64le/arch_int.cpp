@@ -18,9 +18,12 @@
 #include <boot/kernel_args.h>
 #include <kernel.h>
 #include <kscheduler.h>
+#include <ksignal.h>
+#include <ksyscalls.h>
 #include <smp.h>
 #include <thread.h>
 #include <timer.h>
+#include <user_debugger.h>
 #include <util/AutoLock.h>
 #include <vm/vm.h>
 #include <vm/vm_priv.h>
@@ -45,6 +48,16 @@ static const uint64 kSetModeVectorsAtC000 = 3;
 
 // storage exception reasons, in DSISR for data and SRR1 for instructions
 static const uint64 kStorageFaultIsStore = 0x02000000;
+
+// program exception reasons, in SRR1
+static const uint64 kProgramFloatingPoint = 0x00100000;
+static const uint64 kProgramPrivileged = 0x00040000;
+static const uint64 kProgramTrap = 0x00020000;
+
+// where a system call finds the arguments that did not fit into registers:
+// past the frame header and the room for those that did
+static const size_t kStackArgumentsOffset = 96;
+static const uint32 kRegisterArgumentCount = 8;
 
 static ppc64le_cpu_exception_context sCPUExceptionContexts[SMP_MAX_CPUS];
 
@@ -237,6 +250,17 @@ print_iframe(struct iframe* frame)
 }
 
 
+/*!	Lets the interrupted code continue in the given function instead. Being
+	entered through its address, it expects that in r12.
+*/
+static void
+continue_at_function(struct iframe* frame, addr_t function)
+{
+	frame->srr0 = function;
+	frame->r[12] = function;
+}
+
+
 static void
 handle_storage_exception(struct iframe* frame)
 {
@@ -267,13 +291,13 @@ handle_storage_exception(struct iframe* frame)
 		// be here
 		cpu_ent* cpu = &gCPU[smp_get_current_cpu()];
 		if (cpu->fault_handler != 0) {
-			frame->srr0 = cpu->fault_handler;
+			continue_at_function(frame, cpu->fault_handler);
 			frame->r[1] = cpu->fault_handler_stack_pointer;
 			return;
 		}
 
 		if (thread != NULL && thread->fault_handler != NULL) {
-			frame->srr0 = (addr_t)thread->fault_handler;
+			continue_at_function(frame, (addr_t)thread->fault_handler);
 			return;
 		}
 
@@ -287,7 +311,7 @@ handle_storage_exception(struct iframe* frame)
 		// The interrupts were disabled, so the page fault was not allowed
 		// to happen.
 		if (thread != NULL && thread->fault_handler != NULL) {
-			frame->srr0 = (addr_t)thread->fault_handler;
+			continue_at_function(frame, (addr_t)thread->fault_handler);
 			return;
 		}
 
@@ -310,10 +334,136 @@ handle_storage_exception(struct iframe* frame)
 	vm_page_fault(address, frame->srr0, isWrite, isExecute, isUser, &newIP);
 	if (newIP != 0) {
 		// the fault handler of the thread wants to continue elsewhere
-		frame->srr0 = newIP;
+		continue_at_function(frame, newIP);
 	}
 
 	disable_interrupts();
+}
+
+
+/*!	Turns an exception userland has caused, and that is not a matter of
+	memory, into the signal it stands for.
+*/
+static void
+handle_user_exception(struct iframe* frame)
+{
+	debug_exception_type type = B_GENERAL_PROTECTION_FAULT;
+	int signalNumber = SIGILL;
+	int signalCode = ILL_ILLOPC;
+
+	switch (frame->vector) {
+		case 0x600:	// alignment
+			type = B_ALIGNMENT_EXCEPTION;
+			signalNumber = SIGBUS;
+			signalCode = BUS_ADRALN;
+			break;
+
+		case 0x700:	// program
+			if ((frame->srr1 & kProgramTrap) != 0) {
+				enable_interrupts();
+				user_debug_breakpoint_hit(true);
+				disable_interrupts();
+				return;
+			}
+
+			if ((frame->srr1 & kProgramFloatingPoint) != 0) {
+				type = B_FLOATING_POINT_EXCEPTION;
+				signalNumber = SIGFPE;
+				signalCode = FPE_FLTINV;
+			} else if ((frame->srr1 & kProgramPrivileged) != 0) {
+				signalCode = ILL_PRVOPC;
+			} else {
+				type = B_INVALID_OPCODE_EXCEPTION;
+			}
+			break;
+
+		default:
+			// most likely a facility of the processor userland is not
+			// allowed to use
+			dprintf("exception %#" B_PRIx64 " in userland at ip %p\n",
+				frame->vector, (void*)frame->srr0);
+			break;
+	}
+
+	Thread* thread = thread_get_current_thread();
+
+	enable_interrupts();
+
+	struct sigaction action;
+	if ((sigaction(signalNumber, NULL, &action) == 0
+			&& action.sa_handler != SIG_DFL
+			&& action.sa_handler != SIG_IGN)
+		|| user_debug_exception_occurred(type, signalNumber)) {
+		Signal signal(signalNumber, signalCode, B_ERROR, thread->team->id);
+		signal.SetAddress((void*)frame->srr0);
+		send_signal_to_thread(thread, signal, 0);
+	}
+
+	disable_interrupts();
+}
+
+
+/*!	Executes the system call userland has asked for. Its number comes in r0,
+	the arguments like those of any function, and the result goes back in r3.
+*/
+static void
+handle_system_call(struct iframe* frame)
+{
+	uint64 syscall = frame->r[0];
+	uint64 arguments[MAX_SYSCALL_PARAMETERS];
+
+	if (syscall < (uint64)kSyscallCount) {
+		uint32 count = kExtendedSyscallInfos[syscall].parameter_count;
+		memcpy(arguments, &frame->r[3],
+			sizeof(uint64) * min_c(count, kRegisterArgumentCount));
+
+		if (count > kRegisterArgumentCount) {
+			status_t status = user_memcpy(&arguments[kRegisterArgumentCount],
+				(void*)(frame->r[1] + kStackArgumentsOffset),
+				sizeof(uint64) * (count - kRegisterArgumentCount));
+			if (status != B_OK) {
+				frame->r[3] = status;
+				return;
+			}
+		}
+	}
+
+	enable_interrupts();
+
+	uint64 returnValue = 0;
+	syscall_dispatcher(syscall, arguments, &returnValue);
+	frame->r[3] = returnValue;
+}
+
+
+/*!	What has to happen before a thread gets back to userland: signals are
+	handled here, and a system call they have interrupted is set up to be
+	executed again.
+*/
+static void
+leave_kernel(Thread* thread, struct iframe* frame)
+{
+	disable_interrupts();
+
+	atomic_and(&thread->flags, ~THREAD_FLAGS_SYSCALL_RESTARTED);
+
+	if ((thread->flags & (THREAD_FLAGS_SIGNALS_PENDING
+			| THREAD_FLAGS_DEBUG_THREAD | THREAD_FLAGS_TRAP_FOR_CORE_DUMP))
+			!= 0) {
+		enable_interrupts();
+		thread_at_kernel_exit();
+	} else {
+		thread_at_kernel_exit_no_signals();
+	}
+
+	if ((thread->flags & THREAD_FLAGS_RESTART_SYSCALL) != 0) {
+		atomic_and(&thread->flags, ~THREAD_FLAGS_RESTART_SYSCALL);
+		atomic_or(&thread->flags, THREAD_FLAGS_SYSCALL_RESTARTED);
+
+		// back to the instruction that made the call
+		frame->r[3] = thread->arch_info.syscall_argument;
+		frame->srr0 -= 4;
+	}
 }
 
 
@@ -323,6 +473,12 @@ ppc64le_exception_handler(struct iframe* frame)
 	Thread* thread = thread_get_current_thread();
 	if (thread != NULL)
 		ppc64le_push_iframe(&thread->arch_info.iframes, frame);
+
+	bool fromUser = (frame->srr1 & MSR_PR) != 0;
+	if (fromUser) {
+		thread->arch_info.syscall_argument = frame->r[3];
+		thread_at_kernel_entry(system_time());
+	}
 
 	switch (frame->vector) {
 		case 0x300:	// data storage
@@ -342,7 +498,19 @@ ppc64le_exception_handler(struct iframe* frame)
 			timer_interrupt();
 			break;
 
+		case 0xc00:	// system call
+			if (fromUser) {
+				handle_system_call(frame);
+				break;
+			}
+			// fall through
+
 		default:
+			if (fromUser) {
+				handle_user_exception(frame);
+				break;
+			}
+
 			print_iframe(frame);
 			panic("unhandled exception %#" B_PRIx64 " at ip %p\n",
 				frame->vector, (void*)frame->srr0);
@@ -368,7 +536,12 @@ ppc64le_exception_handler(struct iframe* frame)
 		scheduler_reschedule(B_THREAD_READY);
 		schedulerLocker.Unlock();
 		restore_interrupts(state);
+	} else {
+		restore_interrupts(state);
 	}
+
+	if (fromUser)
+		leave_kernel(thread, frame);
 
 	ppc64le_pop_iframe(&thread->arch_info.iframes);
 }
