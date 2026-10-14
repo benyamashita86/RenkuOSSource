@@ -9,6 +9,7 @@
 #include <arch/real_time_clock.h>
 
 #include <arch_rtas.h>
+#include <boot/kernel_args.h>
 #include <real_time_clock.h>
 #include <real_time_data.h>
 #include <smp.h>
@@ -21,6 +22,11 @@ static int32 sSetTimeToken = -1;
 status_t
 arch_rtc_init(kernel_args* args, struct real_time_data* data)
 {
+	// what system_time() of userland computes with, the same as ours: see
+	// arch_cpu_preboot_init_percpu()
+	data->arch_data.system_time_conversion_factor = ((uint64)1000000 << 32)
+		/ args->arch_args.time_base_frequency;
+
 	sGetTimeToken = ppc64le_rtas_token("get-time-of-day");
 	sSetTimeToken = ppc64le_rtas_token("set-time-of-day");
 	return B_OK;

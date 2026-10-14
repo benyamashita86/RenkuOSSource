@@ -529,3 +529,30 @@ FUNCTION(ppc64le_exception_return):
 	ld	%r1, IFRAME_R(1)(%r1)
 	rfid
 FUNCTION_END(ppc64le_exception_return)
+
+
+/*	void ppc64le_enter_userspace(struct iframe* frame, addr_t kernelStackTop);
+
+	Moves the frame to the top of the kernel stack, which is where an
+	exception from userland would have put it, and returns from that
+	exception. The frame may be anywhere below on the same stack. Interrupts
+	have to be disabled.
+*/
+FUNCTION(ppc64le_enter_userspace):
+	subi	%r1, %r4, EXCEPTION_FRAME_SIZE
+	clrrdi	%r1, %r1, 4
+	li	%r5, 0
+	std	%r5, 0(%r1)
+
+	// The two may overlap, and the destination is the upper one: copy from
+	// the end.
+	li	%r5, (EXCEPTION_FRAME_SIZE - IFRAME_VECTOR) / 8
+	mtctr	%r5
+	addi	%r3, %r3, EXCEPTION_FRAME_SIZE - IFRAME_VECTOR
+	addi	%r4, %r1, EXCEPTION_FRAME_SIZE
+1:	ldu	%r5, -8(%r3)
+	stdu	%r5, -8(%r4)
+	bdnz	1b
+
+	b	ppc64le_exception_return
+FUNCTION_END(ppc64le_enter_userspace)

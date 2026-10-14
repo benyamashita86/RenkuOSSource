@@ -22,6 +22,10 @@
 #define MSR_RI		(1UL << 1)		// recoverable interrupt
 #define MSR_LE		(1UL << 0)		// little endian mode
 
+// what userland runs with
+#define MSR_USER_DEFAULT	(MSR_SF | MSR_VEC | MSR_VSX | MSR_EE | MSR_PR \
+	| MSR_FP | MSR_ME | MSR_IR | MSR_DR | MSR_RI | MSR_LE)
+
 // special purpose registers
 #define SPR_XER		1
 #define SPR_LR		8

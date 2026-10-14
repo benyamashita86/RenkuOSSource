@@ -13,10 +13,12 @@
 #include <arch/int.h>
 #include <arch_cpu.h>
 #include <boot/stage2.h>
+#include <commpage.h>
 #include <kernel.h>
 #include <smp.h>
 #include <team.h>
 #include <thread.h>
+#include <tls.h>
 #include <vm/vm_types.h>
 #include <vm/VMAddressSpace.h>
 
@@ -40,6 +42,11 @@ struct frame_header {
 	uint64	lr;
 	uint64	toc;
 };
+
+// What the entry function of a userland thread finds above its stack pointer:
+// the frame header of its caller, and room to store the arguments it has got
+// in registers.
+static const size_t kUserEntryFrameSize = 112;
 
 
 void
@@ -128,7 +135,19 @@ arch_thread_init_kthread_stack(Thread* thread, void* _stack, void* _stackTop,
 status_t
 arch_thread_init_tls(Thread* thread)
 {
-	return B_OK;
+	// The slots are right above the stack. Userland finds them through its
+	// thread pointer, r13.
+	thread->user_local_storage = thread->user_stack_base
+		+ thread->user_stack_size;
+
+	addr_t slots[TLS_FIRST_FREE_SLOT];
+	memset(slots, 0, sizeof(slots));
+	slots[TLS_BASE_ADDRESS_SLOT] = thread->user_local_storage;
+	slots[TLS_THREAD_ID_SLOT] = thread->id;
+	slots[TLS_USER_THREAD_SLOT] = (addr_t)thread->user_thread;
+
+	return user_memcpy((void*)thread->user_local_storage, slots,
+		sizeof(slots));
 }
 
 
@@ -175,7 +194,45 @@ status_t
 arch_thread_enter_userspace(Thread* thread, addr_t entry, void* arg1,
 	void* arg2)
 {
-	panic("arch_thread_enter_userspace(): not yet implemented");
+	// When the entry function returns, the thread is done: it does so to
+	// code in the commpage that tells us.
+	addr_t commpage = (addr_t)thread->team->commpage_address;
+	addr_t threadExit;
+	if (user_memcpy(&threadExit,
+			&((addr_t*)commpage)[COMMPAGE_ENTRY_PPC64LE_THREAD_EXIT],
+			sizeof(threadExit)) != B_OK) {
+		return B_BAD_ADDRESS;
+	}
+	threadExit += commpage;
+
+	addr_t stackTop = ROUNDDOWN(thread->user_stack_base
+		+ thread->user_stack_size, 16) - kUserEntryFrameSize;
+
+	disable_interrupts();
+
+	// The thread gets to userland by returning from an exception it has
+	// never taken.
+	struct iframe frame;
+	memset(&frame, 0, sizeof(frame));
+	frame.srr0 = entry;
+	frame.srr1 = MSR_USER_DEFAULT;
+	frame.lr = threadExit;
+	frame.r[1] = stackTop;
+	frame.r[3] = (addr_t)arg1;
+	frame.r[4] = (addr_t)arg2;
+	frame.r[12] = entry;
+		// a function that is not called from its own module expects its
+		// address here
+	frame.r[13] = thread->user_local_storage;
+
+	// start out with clean vector registers
+	ppc64le_restore_vector_context(&thread->arch_info.vector);
+
+	thread_at_kernel_exit_no_signals();
+
+	ppc64le_enter_userspace(&frame, thread->kernel_stack_top);
+
+	// never gets here
 	return B_ERROR;
 }
 

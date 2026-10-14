@@ -8,6 +8,8 @@
 
 #include <asm_defs.h>
 
+#include "syscall_numbers.h"
+
 
 // The frame ppc64le_context_switch() pushes: the frame header, r14 - r31,
 // and f14 - f31. arch_thread.cpp builds the same for new threads.
@@ -319,3 +321,12 @@ FUNCTION(ppc64le_restore_vector_context):
 	.endr
 	blr
 FUNCTION_END(ppc64le_restore_vector_context)
+
+
+/*	Where the entry function of a userland thread returns to: this is copied
+	to the commpage, and ends the thread with what the function has returned.
+*/
+FUNCTION(ppc64le_user_thread_exit):
+	li	%r0, SYSCALL_EXIT_THREAD
+	sc
+FUNCTION_END(ppc64le_user_thread_exit)

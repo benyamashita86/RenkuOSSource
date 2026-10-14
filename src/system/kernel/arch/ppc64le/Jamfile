@@ -33,3 +33,7 @@ KernelMergeObject kernel_arch_ppc64le.o :
 	:
 	kernel_fdt.a
 ;
+
+# syscall_numbers.h is generated on the fly, so we need an explicit dependency.
+Includes [ FGristFiles arch_asm.S ]
+	: <syscalls!$(TARGET_PACKAGING_ARCH)>syscall_numbers.h ;
