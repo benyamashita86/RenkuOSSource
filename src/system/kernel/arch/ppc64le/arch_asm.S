@@ -289,7 +289,8 @@ FUNCTION_END(ppc64le_rtas_enter)
 
 /*	void ppc64le_save_vector_context(struct arch_vector_context* context);
 
-	Stores the AltiVec registers of the thread that is running.
+	Stores the AltiVec registers of the thread that is running, and leaves
+	them as they are.
 */
 FUNCTION(ppc64le_save_vector_context):
 	.irp	n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, \
@@ -303,6 +304,7 @@ FUNCTION(ppc64le_save_vector_context):
 	stxv	32, VECTOR_CONTEXT_VSCR(%r3)
 	mfspr	%r4, 256			// VRSAVE
 	std	%r4, VECTOR_CONTEXT_VRSAVE(%r3)
+	lxv	32, 0(%r3)
 	blr
 FUNCTION_END(ppc64le_save_vector_context)
 
@@ -330,3 +332,19 @@ FUNCTION(ppc64le_user_thread_exit):
 	li	%r0, SYSCALL_EXIT_THREAD
 	sc
 FUNCTION_END(ppc64le_user_thread_exit)
+
+
+/*	Where a thread continues in userland when it has got a signal to handle:
+	this is copied to the commpage as well. arch_setup_signal_frame() has put
+	the arguments of the handler in place, and
+	r12	- the handler
+	r14	- the signal frame data, to give back when the handler is done
+*/
+FUNCTION(ppc64le_user_signal_handler):
+	mtctr	%r12
+	bctrl
+
+	mr	%r3, %r14
+	li	%r0, SYSCALL_RESTORE_SIGNAL_FRAME
+	sc
+FUNCTION_END(ppc64le_user_signal_handler)

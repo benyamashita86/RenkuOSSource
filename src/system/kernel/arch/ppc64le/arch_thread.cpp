@@ -15,6 +15,7 @@
 #include <boot/stage2.h>
 #include <commpage.h>
 #include <kernel.h>
+#include <ksignal.h>
 #include <smp.h>
 #include <team.h>
 #include <thread.h>
@@ -47,6 +48,9 @@ struct frame_header {
 // the frame header of its caller, and room to store the arguments it has got
 // in registers.
 static const size_t kUserEntryFrameSize = 112;
+
+// what a function may use below its stack pointer
+static const size_t kRedZoneSize = 288;
 
 
 void
@@ -240,22 +244,142 @@ arch_thread_enter_userspace(Thread* thread, addr_t entry, void* arg1,
 bool
 arch_on_signal_stack(Thread* thread)
 {
-	return false;
+	struct iframe* frame = ppc64le_get_user_iframe();
+
+	return frame->r[1] >= thread->signal_stack_base
+		&& frame->r[1] < thread->signal_stack_base
+			+ thread->signal_stack_size;
 }
 
 
+/*!	Has the thread continue in the signal handler when it returns to
+	userland: what it was doing is stored on its stack, from where
+	arch_restore_signal_frame() gets it back when the handler is done.
+*/
 status_t
-arch_setup_signal_frame(Thread* thread, struct sigaction* sa,
+arch_setup_signal_frame(Thread* thread, struct sigaction* action,
 	struct signal_frame_data* signalFrameData)
 {
-	return B_ERROR;
+	struct iframe* frame = ppc64le_get_user_iframe();
+	if (frame == NULL) {
+		panic("arch_setup_signal_frame(): No user iframe!");
+		return B_BAD_VALUE;
+	}
+
+	// what the thread is doing
+	struct vregs* registers = &signalFrameData->context.uc_mcontext;
+	memcpy(registers->r, frame->r, sizeof(registers->r));
+	registers->pc = frame->srr0;
+	registers->msr = frame->srr1;
+	registers->lr = frame->lr;
+	registers->ctr = frame->ctr;
+	registers->xer = frame->xer;
+	registers->cr = frame->cr;
+	memcpy(registers->f, frame->f, sizeof(registers->f));
+	registers->fpscr = frame->fpscr;
+	memcpy(registers->vsr_low, frame->vsr_low, sizeof(registers->vsr_low));
+
+	struct arch_vector_context vector;
+	ppc64le_save_vector_context(&vector);
+	memcpy(registers->v, vector.v, sizeof(registers->v));
+	registers->vscr = (uint32)vector.vscr[0];
+	registers->vrsave = (uint32)vector.vrsave;
+
+	signalFrameData->syscall_restart_return_value
+		= thread->arch_info.syscall_argument;
+
+	signal_get_user_stack(frame->r[1], &signalFrameData->context.uc_stack);
+
+	// Where all of that goes: the alternate signal stack, if we should and
+	// can use it, and otherwise the one the thread is on, below what it may
+	// be using without having moved its stack pointer.
+	addr_t stackTop = frame->r[1] - kRedZoneSize;
+	if (thread->signal_stack_enabled
+		&& (action->sa_flags & SA_ONSTACK) != 0
+		&& (frame->r[1] < thread->signal_stack_base
+			|| frame->r[1] >= thread->signal_stack_base
+				+ thread->signal_stack_size)) {
+		stackTop = thread->signal_stack_base + thread->signal_stack_size;
+	}
+
+	addr_t userData = ROUNDDOWN(stackTop - sizeof(*signalFrameData), 16);
+	if (user_memcpy((void*)userData, signalFrameData,
+			sizeof(*signalFrameData)) != B_OK) {
+		return B_BAD_ADDRESS;
+	}
+
+	// the frame the handler believes to have been called from, which leads
+	// stack traces back to where the thread was
+	uint64 entryFrame[kUserEntryFrameSize / sizeof(uint64)];
+	memset(entryFrame, 0, sizeof(entryFrame));
+	entryFrame[0] = frame->r[1];
+	addr_t stackPointer = userData - sizeof(entryFrame);
+	if (user_memcpy((void*)stackPointer, entryFrame, sizeof(entryFrame))
+			!= B_OK) {
+		return B_BAD_ADDRESS;
+	}
+
+	// The handler is called by code in the commpage, which tells us when it
+	// has returned.
+	addr_t commpage = (addr_t)thread->team->commpage_address;
+	addr_t signalHandler;
+	if (user_memcpy(&signalHandler,
+			&((addr_t*)commpage)[COMMPAGE_ENTRY_PPC64LE_SIGNAL_HANDLER],
+			sizeof(signalHandler)) != B_OK) {
+		return B_BAD_ADDRESS;
+	}
+
+	struct signal_frame_data* data = (struct signal_frame_data*)userData;
+
+	frame->srr0 = signalHandler + commpage;
+	frame->r[1] = stackPointer;
+	frame->r[12] = (addr_t)signalFrameData->handler;
+	frame->r[14] = userData;
+	frame->r[3] = signalFrameData->info.si_signo;
+	if (signalFrameData->siginfo_handler) {
+		frame->r[4] = (addr_t)&data->info;
+		frame->r[5] = (addr_t)&data->context;
+		frame->r[6] = (addr_t)signalFrameData->user_data;
+	} else {
+		frame->r[4] = (addr_t)signalFrameData->user_data;
+		frame->r[5] = (addr_t)&data->context.uc_mcontext;
+	}
+
+	return B_OK;
 }
 
 
 int64
 arch_restore_signal_frame(struct signal_frame_data* signalFrameData)
 {
-	return 0;
+	Thread* thread = thread_get_current_thread();
+	struct iframe* frame = ppc64le_get_user_iframe();
+
+	thread->arch_info.syscall_argument
+		= signalFrameData->syscall_restart_return_value;
+
+	// The handler may have changed any of this, except for the machine
+	// state: that is not for userland to choose.
+	struct vregs* registers = &signalFrameData->context.uc_mcontext;
+	memcpy(frame->r, registers->r, sizeof(frame->r));
+	frame->srr0 = registers->pc;
+	frame->lr = registers->lr;
+	frame->ctr = registers->ctr;
+	frame->xer = registers->xer;
+	frame->cr = registers->cr;
+	memcpy(frame->f, registers->f, sizeof(frame->f));
+	frame->fpscr = registers->fpscr;
+	memcpy(frame->vsr_low, registers->vsr_low, sizeof(frame->vsr_low));
+
+	struct arch_vector_context vector;
+	memcpy(vector.v, registers->v, sizeof(vector.v));
+	vector.vscr[0] = registers->vscr;
+	vector.vscr[1] = 0;
+	vector.vrsave = registers->vrsave;
+	ppc64le_restore_vector_context(&vector);
+
+	// this becomes the result of the system call, which goes to r3
+	return frame->r[3];
 }
 
 

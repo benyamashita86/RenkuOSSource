@@ -14,6 +14,7 @@
 
 
 extern "C" void ppc64le_user_thread_exit();
+extern "C" void ppc64le_user_signal_handler();
 
 
 static void
@@ -50,6 +51,8 @@ arch_commpage_init_post_cpus(void)
 {
 	register_commpage_function("ppc64le_user_thread_exit",
 		COMMPAGE_ENTRY_PPC64LE_THREAD_EXIT, "commpage_thread_exit");
+	register_commpage_function("ppc64le_user_signal_handler",
+		COMMPAGE_ENTRY_PPC64LE_SIGNAL_HANDLER, "commpage_signal_handler");
 
 	return B_OK;
 }
