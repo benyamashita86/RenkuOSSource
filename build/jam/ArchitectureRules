@@ -438,6 +438,12 @@ rule KernelArchitectureSetup architecture
 			HAIKU_KERNEL_C++FLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
 			HAIKU_BOOT_CCFLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
 			HAIKU_BOOT_C++FLAGS += -mno-altivec -mno-vsx -mlong-double-64 ;
+
+			# The linker aligns the segments for 64 kB pages by default,
+			# which leaves more room between them than the kernel accepts
+			# when it loads an add-on.
+			HAIKU_KERNEL_ADDON_LINKFLAGS += -z max-page-size=0x1000 ;
+
 			HAIKU_KERNEL_PIC_CCFLAGS = -fpic ;
 			HAIKU_KERNEL_PIC_LINKFLAGS = -shared ;
 
