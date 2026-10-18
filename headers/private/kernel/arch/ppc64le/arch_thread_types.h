@@ -51,6 +51,7 @@ struct arch_team {
 
 struct arch_fork_arg {
 	struct iframe iframe;
+	struct arch_vector_context vector;
 };
 
 

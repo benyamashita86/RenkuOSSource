@@ -386,10 +386,25 @@ arch_restore_signal_frame(struct signal_frame_data* signalFrameData)
 void
 arch_store_fork_frame(struct arch_fork_arg* arg)
 {
+	// The child continues where the parent has made the system call, and
+	// gets 0 as its result.
+	memcpy(&arg->iframe, ppc64le_get_user_iframe(), sizeof(struct iframe));
+	arg->iframe.r[3] = 0;
+
+	ppc64le_save_vector_context(&arg->vector);
 }
 
 
 void
 arch_restore_fork_frame(struct arch_fork_arg* arg)
 {
+	Thread* thread = thread_get_current_thread();
+
+	disable_interrupts();
+
+	ppc64le_restore_vector_context(&arg->vector);
+
+	thread_at_kernel_exit_no_signals();
+
+	ppc64le_enter_userspace(&arg->iframe, thread->kernel_stack_top);
 }
