@@ -12,6 +12,7 @@
 
 #include <arch/cpu.h>
 #include <arch/smp.h>
+#include <arch_hypercall.h>
 #include <arch_mmu.h>
 #include <arch_rtas.h>
 #include <arch/vm_translation_map.h>
@@ -32,10 +33,6 @@
 #include "PPC64LEVMTranslationMap.h"
 
 
-extern "C" uint64 ppc64le_hypercall(uint64 opcode, uint64 arg1, uint64 arg2,
-	uint64 arg3, uint64 arg4);
-extern "C" uint64 ppc64le_hypercall_result(uint64 opcode, uint64 arg1,
-	uint64 arg2, uint64 arg3, uint64* _result);
 extern "C" void ppc64le_exception_entry();
 extern "C" void ppc64le_exception_handler(struct iframe* iframe);
 

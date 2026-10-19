@@ -8,20 +8,22 @@
 
 #include <arch/debug_console.h>
 
-#include <boot/kernel_args.h>
-#include <kernel.h>
 #include <string.h>
 
+#include <arch/cpu.h>
+#include <arch_hypercall.h>
+#include <boot/kernel_args.h>
+#include <kernel.h>
 
-// hypervisor calls of a logical partition
-static const uint64 kHypercallPutTermChar = 0x58;
-
-extern "C" uint64 ppc64le_hypercall(uint64 opcode, uint64 arg1, uint64 arg2,
-	uint64 arg3, uint64 arg4);
 
 // The unit address of the virtual terminal. 0 selects the default one.
 // TODO: get it from the device tree.
 static uint64 sTerminal = 0;
+
+// what the hypervisor has handed out and nobody has asked for yet
+static char sInput[16];
+static uint32 sInputCount;
+static uint32 sInputIndex;
 
 
 void
@@ -53,15 +55,36 @@ arch_debug_blue_screen_getchar(void)
 int
 arch_debug_serial_try_getchar(void)
 {
-	// TODO: H_GET_TERM_CHAR returns the characters in registers
-	return -1;
+	// The hypervisor hands out up to 16 characters at once: their number,
+	// and the characters in two registers, the first one in the most
+	// significant byte.
+	if (sInputIndex >= sInputCount) {
+		uint64 results[HYPERCALL_RESULT_COUNT];
+		if (ppc64le_hypercall_results(H_GET_TERM_CHAR, sTerminal, 0, 0,
+				results) != H_SUCCESS || results[0] == 0) {
+			return -1;
+		}
+
+		sInputCount = min_c(results[0], sizeof(sInput));
+		sInputIndex = 0;
+		for (uint32 i = 0; i < sInputCount; i++)
+			sInput[i] = (char)(results[1 + i / 8] >> (56 - (i % 8) * 8));
+	}
+
+	return (uint8)sInput[sInputIndex++];
 }
 
 
 char
 arch_debug_serial_getchar(void)
 {
-	return 0;
+	while (true) {
+		int c = arch_debug_serial_try_getchar();
+		if (c >= 0)
+			return (char)c;
+
+		arch_cpu_pause();
+	}
 }
 
 
@@ -71,12 +94,12 @@ arch_debug_serial_putchar(char c)
 	// The characters are passed in r6 and r7, the first one in the most
 	// significant byte.
 	if (c == '\n') {
-		ppc64le_hypercall(kHypercallPutTermChar, sTerminal, 2,
+		ppc64le_hypercall(H_PUT_TERM_CHAR, sTerminal, 2,
 			((uint64)'\r' << 56) | ((uint64)'\n' << 48), 0);
 		return;
 	}
 
-	ppc64le_hypercall(kHypercallPutTermChar, sTerminal, 1,
+	ppc64le_hypercall(H_PUT_TERM_CHAR, sTerminal, 1,
 		(uint64)(uint8)c << 56, 0);
 }
 
