@@ -1,0 +1,8 @@
+SubDir HAIKU_TOP src add-ons kernel drivers ports pseries_console ;
+
+UsePrivateKernelHeaders ;
+UseHeaders [ FDirName $(HAIKU_TOP) headers os drivers tty ] : true ;
+
+KernelAddon pseries_console :
+	pseries_console.cpp
+;
