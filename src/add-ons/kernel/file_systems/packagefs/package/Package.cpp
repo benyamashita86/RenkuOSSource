@@ -60,7 +60,8 @@ const char* const kArchitectureNames[B_PACKAGE_ARCHITECTURE_ENUM_COUNT] = {
 	"m68k",
 	"sparc",
 	"arm64",
-	"riscv64"
+	"riscv64",
+	"ppc64le"
 };
 
 
