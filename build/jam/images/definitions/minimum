@@ -371,7 +371,7 @@ SYSTEM_ADD_ONS_BUS_MANAGERS = [ FFilterByBuildFeatures
 	scsi
 	pci
 	ps2@x86,x86_64
-	fdt@riscv64,arm,arm64
+	fdt@riscv64,arm,arm64,ppc64le
 	random
 	usb
 	virtio
