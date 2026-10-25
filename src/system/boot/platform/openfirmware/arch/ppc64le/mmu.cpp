@@ -54,12 +54,19 @@ struct memory_region {
 	phys_addr_t	physical_address;
 	size_t		size;
 	uint32		protection;
+	size_t		allocated;
+		// how much of it has been handed out; that is what the kernel gets
 	bool		used;
 };
 
 // The boot loader's heap is one of the regions, so the bookkeeping cannot
 // be allocated from it.
 static const int32 kMaxMemoryRegions = 64;
+
+// What is allocated for the kernel comes out of chunks of this size: the
+// kernel arguments have room for few ranges of allocated memory, while a
+// system with all of its boot modules needs more than a hundred allocations.
+static const size_t kChunkSize = 16 * 1024 * 1024;
 
 // GCC defined globals
 extern uint8 __text_begin;
@@ -74,6 +81,7 @@ static const size_t kLowMemorySize = 0x10000;
 static const size_t kTablePoolSize = 2 * 1024 * 1024;
 
 static memory_region sRegions[kMaxMemoryRegions];
+static memory_region* sCurrentChunk;
 static addr_t sTablePool;
 static addr_t sTablePoolEnd;
 
@@ -97,6 +105,7 @@ allocate_region(phys_addr_t physicalAddress, size_t size, uint32 protection)
 		region.physical_address = physicalAddress;
 		region.size = size;
 		region.protection = protection;
+		region.allocated = size;
 		region.used = true;
 
 		// leave a page unmapped between the regions
@@ -219,7 +228,7 @@ get_table(addr_t virtualAddress, int32 level)
 
 static void
 map_range(addr_t virtualAddress, phys_addr_t physicalAddress, size_t size,
-	uint64 flags)
+	uint64 flags, bool largePages)
 {
 	TRACE("map_range(): %#lx -> %#lx, %#lx bytes\n", virtualAddress,
 		physicalAddress, size);
@@ -228,10 +237,13 @@ map_range(addr_t virtualAddress, phys_addr_t physicalAddress, size_t size,
 		| RADIX_PTE_REFERENCED | RADIX_PTE_CHANGED;
 
 	while (size > 0) {
-		// use the largest page that fits: 1 GB, 2 MB, or 4 kB
+		// use the largest page that fits, if allowed to: 1 GB, 2 MB, or 4 kB
 		int32 level = 3;
 		size_t pageSize = B_PAGE_SIZE;
-		if (((virtualAddress | physicalAddress) & ((1UL << 30) - 1)) == 0
+		if (!largePages) {
+			// nothing to choose
+		} else if (((virtualAddress | physicalAddress) & ((1UL << 30) - 1))
+				== 0
 			&& size >= (1UL << 30)) {
 			level = 1;
 			pageSize = 1UL << 30;
@@ -327,7 +339,7 @@ mmu_init_for_kernel(void)
 	for (uint32 i = 0; i < gKernelArgs.num_physical_memory_ranges; i++) {
 		const addr_range& range = gKernelArgs.physical_memory_range[i];
 		map_range(KERNEL_BASE + range.start, range.start, range.size,
-			RADIX_PTE_READ | RADIX_PTE_WRITE | RADIX_PTE_EXECUTE);
+			RADIX_PTE_READ | RADIX_PTE_WRITE | RADIX_PTE_EXECUTE, true);
 			// executable, since the exception vectors are entered through
 			// this mapping
 	}
@@ -356,14 +368,20 @@ mmu_init_for_kernel(void)
 		if ((region.protection & B_EXECUTE_AREA) != 0)
 			flags |= RADIX_PTE_EXECUTE;
 
+		// The part of a chunk nobody has asked for stays out of it.
+		if (region.allocated == 0)
+			continue;
+
+		// in small pages only: the kernel takes this apart again, page by
+		// page
 		map_range(region.virtual_address, region.physical_address,
-			region.size, flags);
+			region.allocated, flags, false);
 
 		if (insert_virtual_allocated_range(region.virtual_address,
-				region.size) != B_OK) {
+				region.allocated) != B_OK) {
 			panic("too many allocated virtual memory ranges");
 		}
-		mark_physical_allocated(region.physical_address, region.size);
+		mark_physical_allocated(region.physical_address, region.allocated);
 	}
 
 	// The process table. Its first entry is the one of the kernel, and the
@@ -407,15 +425,34 @@ arch_mmu_allocate(void* address, size_t size, uint8 protection,
 
 	size = ROUNDUP(size, B_PAGE_SIZE);
 
-	void* base = allocate_physical(size, B_PAGE_SIZE);
+	// from the chunk in use, if it has the room
+	if (sCurrentChunk != NULL
+		&& sCurrentChunk->size - sCurrentChunk->allocated >= size) {
+		void* base = (void*)(sCurrentChunk->physical_address
+			+ sCurrentChunk->allocated);
+		sCurrentChunk->allocated += size;
+		return base;
+	}
+
+	// Otherwise start a new one. Whatever is left of the old one is lost.
+	size_t chunkSize = max_c(size, kChunkSize);
+	void* base = allocate_physical(chunkSize, B_PAGE_SIZE);
+	if (base == NULL && chunkSize > size) {
+		chunkSize = size;
+		base = allocate_physical(chunkSize, B_PAGE_SIZE);
+	}
 	if (base == NULL)
 		return NULL;
 
-	memory_region* region = allocate_region((addr_t)base, size, protection);
+	memory_region* region = allocate_region((addr_t)base, chunkSize,
+		B_READ_AREA | B_WRITE_AREA | B_EXECUTE_AREA);
 	if (region == NULL) {
-		of_release(base, size);
+		of_release(base, chunkSize);
 		return NULL;
 	}
+
+	region->allocated = size;
+	sCurrentChunk = region;
 
 	TRACE("arch_mmu_allocate(): %p -> %#lx, %lu bytes\n", base,
 		region->virtual_address, size);
@@ -426,13 +463,22 @@ arch_mmu_allocate(void* address, size_t size, uint8 protection,
 extern "C" status_t
 arch_mmu_free(void* address, size_t size)
 {
+	size = ROUNDUP(size, B_PAGE_SIZE);
+
 	for (int32 i = 0; i < kMaxMemoryRegions; i++) {
 		memory_region& region = sRegions[i];
-		if (!region.used || region.physical_address != (addr_t)address)
+		if (!region.used || (addr_t)address < region.physical_address
+			|| (addr_t)address >= region.physical_address + region.size) {
 			continue;
+		}
 
-		of_release(address, region.size);
-		region.used = false;
+		// Only what has been allocated last can be given back. Anything
+		// else stays with the kernel, which has no use for it.
+		if ((addr_t)address + size
+				== region.physical_address + region.allocated) {
+			region.allocated -= size;
+		}
+
 		return B_OK;
 	}
 
