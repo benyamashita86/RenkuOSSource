@@ -33,6 +33,8 @@ FUNCTION(sigsetjmp):
 	.localentry	__sigsetjmp, . - __sigsetjmp
 	.localentry	sigsetjmp, . - sigsetjmp
 
+	// where setjmp() joins in
+.Lsave_registers:
 	mflr	%r0
 	std	%r1, 0(%r3)
 	std	%r2, 8(%r3)
@@ -125,6 +127,9 @@ FUNCTION(_setjmp):
 	.localentry	setjmp, . - setjmp
 	.localentry	_setjmp, . - _setjmp
 
+	// Not by name: that would lead through the procedure linkage table,
+	// whose code stores our TOC pointer in the stack frame of the caller,
+	// as there is none of our own.
 	li	%r4, 0
-	b	sigsetjmp
+	b	.Lsave_registers
 FUNCTION_END(setjmp)
