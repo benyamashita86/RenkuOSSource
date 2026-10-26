@@ -77,7 +77,11 @@ uname(struct utsname *info)
 				platform = "ppc";
 				break;
 			case B_CPU_PPC_64:
+#if B_HOST_IS_LENDIAN
+				platform = "ppc64le";
+#else
 				platform = "ppc64";
+#endif
 				break;
 			case B_CPU_M68K:
 				platform = "m68k";
