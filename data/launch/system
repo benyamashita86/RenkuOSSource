@@ -67,6 +67,14 @@ job x-vnd.Haiku-cddb_lookup {
 	on volume_mounted
 }
 
+# A shell on the virtual terminal of a logical partition, the only way in
+# when there is neither a screen nor a keyboard.
+job x-vnd.Haiku-serial_shell {
+	launch /bin/sh -c "exec /bin/sh -l < /dev/ports/pseries_console > /dev/ports/pseries_console 2>&1"
+	if file_exists /dev/ports/pseries_console
+	no_safemode
+}
+
 # target login
 job x-vnd.Haiku-autologin {
 	launch /system/bin/autologin
