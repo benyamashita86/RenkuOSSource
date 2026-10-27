@@ -121,7 +121,7 @@ if [ IsOptionalHaikuImagePackageAdded DevelopmentBase ] {
 # DevelopmentMin
 if [ IsOptionalHaikuImagePackageAdded DevelopmentMin ]
 		&& ( $(TARGET_ARCH) = x86 || $(TARGET_ARCH) = x86_64
-			|| $(TARGET_ARCH) = arm64 ) {
+			|| $(TARGET_ARCH) = arm64 || $(TARGET_ARCH) = ppc64le ) {
 	local container = _packages_ ;
 	if $(TARGET_ARCH) = arm64 && $(HAIKU_NIGHTLY_BUILD) = 1 {
 		# The arm64 nightly activates its development tools, see

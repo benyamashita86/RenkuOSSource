@@ -250,6 +250,7 @@ rule DefineDefaultBuildProfiles
 				binutils
 				bison
 				ca_root_certificates
+				curl
 				expat
 				findutils
 				flex
