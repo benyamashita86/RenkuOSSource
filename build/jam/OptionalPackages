@@ -128,6 +128,12 @@ if [ IsOptionalHaikuImagePackageAdded DevelopmentMin ]
 		# DefaultBuildProfiles.
 		container = system packages ;
 	}
+	if $(HAIKU_IS_BOOTSTRAP) = 1 {
+		# haikuporter only builds against what is installed when it
+		# bootstraps the packages, so there the headers and libraries have
+		# to be active.
+		container = system packages ;
+	}
 
 	AddPackageFilesToHaikuImage $(container)
 		:
