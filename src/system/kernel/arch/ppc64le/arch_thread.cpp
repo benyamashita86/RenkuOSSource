@@ -229,6 +229,11 @@ arch_thread_enter_userspace(Thread* thread, addr_t entry, void* arg1,
 		// address here
 	frame.r[13] = thread->user_local_storage;
 
+	// When this is the end of an exec, the frame of that system call is
+	// still on record. It is gone together with everything else on the
+	// kernel stack.
+	thread->arch_info.iframes.index = 0;
+
 	// start out with clean vector registers
 	ppc64le_restore_vector_context(&thread->arch_info.vector);
 
@@ -402,6 +407,7 @@ arch_restore_fork_frame(struct arch_fork_arg* arg)
 
 	disable_interrupts();
 
+	thread->arch_info.iframes.index = 0;
 	ppc64le_restore_vector_context(&arg->vector);
 
 	thread_at_kernel_exit_no_signals();
