@@ -10,26 +10,6 @@
 #include <asm_defs.h>
 
 
-// Switches to the endianness the code was assembled for when it is executed
-// in the other one: the first word is a trap that is never taken in our
-// endianness and "b .+8" in the other, where it leads into the byte swapped
-// instructions that flip MSR[LE] and return past them. Clobbers r10, r11, lr,
-// srr0 and srr1.
-#define FIXUP_ENDIAN \
-	tdi	0, 0, 0x48; \
-	b	191f; \
-	.long	0xa600607d;	/* mfmsr r11 */ \
-	.long	0x01006b69;	/* xori r11, r11, 1 */ \
-	.long	0x00004039;	/* li r10, 0 */ \
-	.long	0x6401417d;	/* mtmsrd r10, 1 */ \
-	.long	0x05009f42;	/* bcl 20, 31, $+4 */ \
-	.long	0xa602487d;	/* mflr r10 */ \
-	.long	0x14004a39;	/* addi r10, r10, 20 */ \
-	.long	0xa6035a7d;	/* mtsrr0 r10 */ \
-	.long	0xa6037b7d;	/* mtsrr1 r11 */ \
-	.long	0x2400004c;	/* rfid */ \
-191:
-
 // The stack frame of the exception handler: the frame header, followed by
 // the iframe. See struct iframe in arch_cpu.h.
 #define IFRAME_VECTOR		64
