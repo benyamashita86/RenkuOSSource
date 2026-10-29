@@ -10,7 +10,12 @@
 #	error This file is included from <boot/kernel_args.h> only
 #endif
 
-#define SMP_MAX_CPUS 1
+// only the 64 bit port starts the other CPUs
+#ifdef __powerpc64__
+#	define SMP_MAX_CPUS 64
+#else
+#	define SMP_MAX_CPUS 1
+#endif
 	// TODO: Until inline kernel atomic code for ppc is fixed
 
 #define MAX_PHYSICAL_MEMORY_RANGE 32

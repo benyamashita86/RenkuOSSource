@@ -47,6 +47,9 @@ typedef struct {
 	uint64		rtas_base;
 	uint64		rtas_entry;
 	uint64		rtas_size;
+
+	// what the firmware and the hypervisor call the CPUs
+	uint32		cpu_ids[SMP_MAX_CPUS];
 } _PACKED arch_kernel_args;
 
 

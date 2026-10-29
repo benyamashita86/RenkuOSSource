@@ -30,6 +30,22 @@ extern "C" uint64 ppc64le_hypercall(uint64 opcode, uint64 arg1, uint64 arg2,
 	uint64 arg3, uint64 arg4);
 extern "C" void ppc64le_enter_kernel(struct kernel_args* kernelArgs,
 	addr_t kernelEntry, addr_t kernelStackTop);
+extern "C" void ppc64le_secondary_entry();
+
+extern intptr_t gCPUNodes[SMP_MAX_CPUS];
+
+// What a CPU other than the one we are running on enters the kernel with. It
+// is handed this by the firmware, and waits for the go ahead. The assembly
+// code knows the layout.
+struct secondary_cpu_start {
+	uint64	kernel_entry;
+	uint64	kernel_stack_top;
+	uint64	kernel_args;
+	uint64	cpu_index;
+	uint64	go;
+};
+
+static secondary_cpu_start sSecondaryCPUs[SMP_MAX_CPUS];
 
 // GCC defined globals
 extern uint8 __bss_start;
@@ -129,6 +145,23 @@ arch_start_kernel(struct kernel_args* kernelArgs, addr_t kernelEntry,
 	dprintf("entering the kernel at %#lx, args at %#lx, stack top %#lx\n",
 		kernelEntry, args, kernelStackTop);
 
+	// Have the firmware start the other CPUs. They wait in our code until
+	// the address translation is set up for the kernel.
+	for (uint32 i = 1; i < gKernelArgs.num_cpus; i++) {
+		secondary_cpu_start& start = sSecondaryCPUs[i];
+		start.kernel_entry = kernelEntry;
+		start.kernel_stack_top = gKernelArgs.cpu_kstack[i].start
+			+ gKernelArgs.cpu_kstack[i].size;
+		start.kernel_args = args;
+		start.cpu_index = i;
+		start.go = 0;
+
+		if (of_call_client_function("start-cpu", 3, 0, gCPUNodes[i],
+				&ppc64le_secondary_entry, &start) == OF_FAILED) {
+			panic("failed to start CPU %" B_PRIu32, i);
+		}
+	}
+
 	// From here on the firmware must not be called anymore: it gives up
 	// its devices, and we take the memory management away from it.
 	of_call_client_function("quiesce", 0, 0);
@@ -143,6 +176,9 @@ arch_start_kernel(struct kernel_args* kernelArgs, addr_t kernelEntry,
 		gKernelArgs.arch_args.process_table.start, 0, 0);
 	if (status != H_SUCCESS)
 		return B_ERROR;
+
+	for (uint32 i = 1; i < gKernelArgs.num_cpus; i++)
+		sSecondaryCPUs[i].go = 1;
 
 	ppc64le_enter_kernel((struct kernel_args*)args, kernelEntry,
 		kernelStackTop);

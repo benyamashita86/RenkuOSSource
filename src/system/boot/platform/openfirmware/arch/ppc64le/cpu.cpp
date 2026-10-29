@@ -27,6 +27,10 @@
 #endif
 
 
+// the device tree nodes of the CPUs the kernel is told about
+intptr_t gCPUNodes[SMP_MAX_CPUS];
+
+
 static bool
 get_frequency(intptr_t node, const char* name, uint64& _frequency)
 {
@@ -87,7 +91,23 @@ boot_arch_cpu_init(void)
 				timeBaseFrequency));
 		}
 
-		cpuCount++;
+		// The others are started later, by their node and under the number
+		// the firmware knows them by.
+		if (cpuCount < SMP_MAX_CPUS) {
+			intptr_t cpu = of_finddevice(cpuPath);
+			uint32 id;
+			if (cpu == OF_FAILED
+				|| of_getprop(cpu, "reg", &id, sizeof(id)) != sizeof(id)) {
+				printf("boot_arch_cpu_init: Failed to get the number of %s\n",
+					cpuPath);
+				continue;
+			}
+
+			gCPUNodes[cpuCount] = cpu;
+			gKernelArgs.arch_args.cpu_ids[cpuCount]
+				= B_BENDIAN_TO_HOST_INT32(id);
+			cpuCount++;
+		}
 	}
 
 	if (cpuCount == 0) {
@@ -95,22 +115,23 @@ boot_arch_cpu_init(void)
 		return B_ERROR;
 	}
 
-	// TODO: only the boot CPU is used for now
-	gKernelArgs.num_cpus = 1;
+	gKernelArgs.num_cpus = cpuCount;
 
-	addr_t stack = (addr_t)arch_mmu_allocate(NULL,
-		KERNEL_STACK_SIZE + KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE,
-		B_READ_AREA | B_WRITE_AREA, false);
-	if (stack == 0) {
-		printf("boot_arch_cpu_init(): Failed to allocate kernel stack!\n");
-		return B_NO_MEMORY;
+	for (int i = 0; i < cpuCount; i++) {
+		addr_t stack = (addr_t)arch_mmu_allocate(NULL,
+			KERNEL_STACK_SIZE + KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE,
+			B_READ_AREA | B_WRITE_AREA, false);
+		if (stack == 0) {
+			printf("boot_arch_cpu_init(): Failed to allocate kernel stack!\n");
+			return B_NO_MEMORY;
+		}
+
+		// the kernel wants to know where it finds the stack, not where we do
+		platform_bootloader_address_to_kernel_address((void*)stack, &stack);
+		gKernelArgs.cpu_kstack[i].start = stack;
+		gKernelArgs.cpu_kstack[i].size = KERNEL_STACK_SIZE
+			+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE;
 	}
-
-	// the kernel wants to know where it finds the stack, not where we do
-	platform_bootloader_address_to_kernel_address((void*)stack, &stack);
-	gKernelArgs.cpu_kstack[0].start = stack;
-	gKernelArgs.cpu_kstack[0].size = KERNEL_STACK_SIZE
-		+ KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE;
 
 	return B_OK;
 }
