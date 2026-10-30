@@ -66,8 +66,11 @@ static spinlock sSourcesLock = B_SPINLOCK_INITIALIZER;
 
 // the source number in what the hypervisor reports as pending
 static const uint32 kSourceMask = 0x00ffffff;
-// TODO: the interrupt server of the boot CPU, see "ibm,ppc-interrupt-server#s"
-static const uint32 kInterruptServer = 0;
+// the source of the interrupt one CPU sends to another
+static const uint32 kInterProcessorSource = 2;
+// what makes the hypervisor deliver that interrupt, and what takes it back
+static const uint8 kInterProcessorPriority = 4;
+static const uint8 kNoInterProcessorInterrupt = 0xff;
 static const uint32 kSourcePriority = 5;
 
 
@@ -158,6 +161,17 @@ handle_external_interrupt()
 	if (source == 0)
 		return;
 
+	if (source == kInterProcessorSource) {
+		// take it back, or it is delivered again right away
+		int32 cpu = smp_get_current_cpu();
+		ppc64le_hypercall(H_IPI, ppc64le_cpu_id(cpu),
+			kNoInterProcessorInterrupt, 0, 0);
+		ppc64le_hypercall(H_EOI, pending, 0, 0, 0);
+
+		smp_intercpu_interrupt_handler(cpu);
+		return;
+	}
+
 	int32 vector = -1;
 	for (int32 i = kFirstSourceVector; i < NUM_IO_VECTORS; i++) {
 		if (sSources[i] == source) {
@@ -183,8 +197,9 @@ arch_int_enable_io_interrupt(int32 irq)
 		return;
 	}
 
-	// source, interrupt server, priority
-	uint32 arguments[3] = { sSources[irq], kInterruptServer, kSourcePriority };
+	// source, interrupt server, priority: they all go to the boot CPU
+	uint32 arguments[3] = { sSources[irq], ppc64le_cpu_id(0),
+		kSourcePriority };
 	uint32 status;
 	ppc64le_rtas_call(ppc64le_rtas_token("ibm,set-xive"), 3, arguments, 1,
 		&status);
@@ -226,6 +241,40 @@ struct ppc64le_cpu_exception_context*
 ppc64le_get_cpu_exception_context(int32 cpu)
 {
 	return &sCPUExceptionContexts[cpu];
+}
+
+
+/*!	Sets up the exception context of the CPU this is called on, which is all
+	the vectors know about the kernel.
+*/
+void
+ppc64le_init_cpu_exception_context(int32 cpu)
+{
+	ppc64le_cpu_exception_context* context = &sCPUExceptionContexts[cpu];
+	uint64 toc;
+	asm volatile("mr %0, 2" : "=r" (toc));
+	context->handler = (addr_t)&ppc64le_exception_entry;
+	context->toc = toc;
+	context->kernel_stack = 0;
+	asm volatile("mtsprg0 %0" : : "r" (context));
+}
+
+
+/*!	Has the CPU this is called on accept interrupts of any priority, and
+	sends one to the given CPU, respectively.
+*/
+void
+ppc64le_accept_interrupts(void)
+{
+	xics_set_priority(0xff);
+}
+
+
+void
+ppc64le_send_inter_processor_interrupt(int32 cpu)
+{
+	ppc64le_hypercall(H_IPI, ppc64le_cpu_id(cpu), kInterProcessorPriority, 0,
+		0);
 }
 
 
@@ -551,15 +600,7 @@ arch_int_init(kernel_args* args)
 	// pages itself, they rely on the storage exceptions to get their
 	// referenced and changed bits.
 
-	// Set up the exception context of the boot CPU, which is all the vectors
-	// know about the kernel.
-	ppc64le_cpu_exception_context* context = &sCPUExceptionContexts[0];
-	uint64 toc;
-	asm volatile("mr %0, 2" : "=r" (toc));
-	context->handler = (addr_t)&ppc64le_exception_entry;
-	context->toc = toc;
-	context->kernel_stack = 0;
-	asm volatile("mtsprg0 %0" : : "r" (context));
+	ppc64le_init_cpu_exception_context(0);
 
 	// The vectors go to low memory, where the processor expects them.
 	void* vectors = (void*)(args->arch_args.physical_map.start
@@ -588,8 +629,7 @@ arch_int_init_post_vm(kernel_args* args)
 	// ppc64le_allocate_interrupt_vector().
 	reserve_io_interrupt_vectors(NUM_IO_VECTORS, 0, INTERRUPT_TYPE_IRQ);
 
-	// accept external interrupts of any priority
-	xics_set_priority(0xff);
+	ppc64le_accept_interrupts();
 	return B_OK;
 }
 

@@ -9,17 +9,31 @@
 #include <KernelExport.h>
 
 #include <arch/smp.h>
+
+#include <arch/int.h>
 #include <boot/stage2.h>
 #include <smp.h>
 
 
-// TODO: Only the boot CPU is used for now. The others are started with the
-// RTAS "start-cpu" call.
+// The boot loader has the firmware start all CPUs, and they enter the kernel
+// together. What is left to do here is have them interrupt each other.
+
+static uint32 sCPUIDs[SMP_MAX_CPUS];
+
+
+uint32
+ppc64le_cpu_id(int32 cpu)
+{
+	return sCPUIDs[cpu];
+}
 
 
 status_t
 arch_smp_init(kernel_args* args)
 {
+	for (uint32 i = 0; i < args->num_cpus; i++)
+		sCPUIDs[i] = args->arch_args.cpu_ids[i];
+
 	return B_OK;
 }
 
@@ -27,6 +41,10 @@ arch_smp_init(kernel_args* args)
 status_t
 arch_smp_per_cpu_init(kernel_args* args, int32 cpu)
 {
+	// the boot CPU has done this already
+	if (cpu != 0)
+		ppc64le_accept_interrupts();
+
 	return B_OK;
 }
 
@@ -34,16 +52,28 @@ arch_smp_per_cpu_init(kernel_args* args, int32 cpu)
 void
 arch_smp_send_multicast_ici(CPUSet& cpuSet)
 {
+	int32 cpuCount = smp_get_num_cpus();
+	for (int32 i = 0; i < cpuCount; i++) {
+		if (cpuSet.GetBit(i))
+			ppc64le_send_inter_processor_interrupt(i);
+	}
 }
 
 
 void
 arch_smp_send_broadcast_ici()
 {
+	int32 currentCPU = smp_get_current_cpu();
+	int32 cpuCount = smp_get_num_cpus();
+	for (int32 i = 0; i < cpuCount; i++) {
+		if (i != currentCPU)
+			ppc64le_send_inter_processor_interrupt(i);
+	}
 }
 
 
 void
 arch_smp_send_ici(int32 targetCPU)
 {
+	ppc64le_send_inter_processor_interrupt(targetCPU);
 }

@@ -66,6 +66,13 @@ struct ppc64le_cpu_exception_context* ppc64le_get_cpu_exception_context(
 // left.
 int32 ppc64le_allocate_interrupt_vector(uint32 source);
 
+void ppc64le_init_cpu_exception_context(int32 cpu);
+void ppc64le_accept_interrupts(void);
+void ppc64le_send_inter_processor_interrupt(int32 cpu);
+
+// what the firmware and the hypervisor call a CPU
+uint32 ppc64le_cpu_id(int32 cpu);
+
 #ifdef __cplusplus
 }
 #endif

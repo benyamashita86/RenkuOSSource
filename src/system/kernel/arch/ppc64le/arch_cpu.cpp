@@ -9,10 +9,12 @@
 #include <KernelExport.h>
 
 #include <arch/cpu.h>
+#include <arch/int.h>
 #include <arch_mmu.h>
 #include <arch_rtas.h>
 #include <boot/kernel_args.h>
 #include <commpage.h>
+#include <cpu.h>
 #include <elf.h>
 
 
@@ -25,6 +27,14 @@ arch_cpu_preboot_init_percpu(kernel_args* args, int cpu)
 	// The kernel does not use the vector registers, but saves and restores
 	// those of userland.
 	set_msr(get_msr() | MSR_FP | MSR_VEC | MSR_VSX);
+
+	// The boot CPU gets its exception context together with the vectors,
+	// see arch_int_init(). The others need it before they do anything else,
+	// and their timer kept quiet until it is programmed.
+	if (cpu != 0) {
+		ppc64le_init_cpu_exception_context(cpu);
+		asm volatile("mtdec %0" : : "r" (0x7fffffffUL));
+	}
 
 	// The boot loader has figured out the time base frequency. Compute the
 	// factor that turns time base ticks into microseconds, as a 32.32 fixed
@@ -48,6 +58,20 @@ arch_cpu_init_percpu(kernel_args* args, int cpu)
 status_t
 arch_cpu_init(kernel_args* args)
 {
+	// The scheduler wants to know how the CPUs relate to each other. Until
+	// the device tree is asked about it, each is a core of its own in one
+	// package, and none of them share a cache.
+	for (uint32 i = 0; i < args->num_cpus; i++) {
+		cpu_ent* cpu = &gCPU[i];
+
+		cpu->topology_id[CPU_TOPOLOGY_PACKAGE] = 0;
+		cpu->topology_id[CPU_TOPOLOGY_CORE] = i;
+		cpu->topology_id[CPU_TOPOLOGY_SMT] = 0;
+
+		for (int32 level = 0; level < CPU_MAX_CACHE_LEVEL; level++)
+			cpu->cache_id[level] = -1;
+	}
+
 	return B_OK;
 }
 
