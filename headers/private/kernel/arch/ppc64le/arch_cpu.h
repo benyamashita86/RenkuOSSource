@@ -138,10 +138,7 @@ arch_cpu_pause(void)
 }
 
 
-static inline void
-arch_cpu_idle(void)
-{
-}
+void arch_cpu_idle(void);
 
 
 #ifdef __cplusplus

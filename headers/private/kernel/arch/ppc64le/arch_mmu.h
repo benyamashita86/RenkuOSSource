@@ -149,6 +149,7 @@ radix_invalidate_address_space(uint32 pid)
 #define H_CPPR					0x68
 #define H_IPI					0x6c
 #define H_XIRR					0x74
+#define H_CEDE					0xe0
 #define H_SET_MODE				0x31c
 #define H_REGISTER_PROC_TBL		0x37c
 

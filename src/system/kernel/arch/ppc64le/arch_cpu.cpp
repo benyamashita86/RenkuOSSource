@@ -10,6 +10,7 @@
 
 #include <arch/cpu.h>
 #include <arch/int.h>
+#include <arch_hypercall.h>
 #include <arch_mmu.h>
 #include <arch_rtas.h>
 #include <boot/kernel_args.h>
@@ -87,6 +88,15 @@ status_t
 arch_cpu_init_post_modules(kernel_args* args)
 {
 	return B_OK;
+}
+
+
+void
+arch_cpu_idle(void)
+{
+	// Hand the processor back to the hypervisor until there is an interrupt
+	// for us. It enables them on our behalf.
+	ppc64le_hypercall(H_CEDE, 0, 0, 0, 0);
 }
 
 
