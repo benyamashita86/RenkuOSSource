@@ -81,33 +81,20 @@ FUNCTION(ppc64le_hypercall_results):
 FUNCTION_END(ppc64le_hypercall_results)
 
 
-/*	void arch_debug_call_with_fault_handler(cpu_ent* cpu, jmp_buf jumpBuffer,
-		void (*function)(void*), void* parameter);
-
-	TODO: The fault handler is not installed yet, the function is simply
-	called.
+/*	Where a CPU continues when something faults in the kernel debugger: on
+	the stack arch_debug_call_with_fault_handler() has prepared, see there,
+	which holds the jump buffer to get out with.
 */
-FUNCTION(arch_debug_call_with_fault_handler):
+FUNCTION(ppc64le_debug_fault_handler):
 0:	addis	%r2, %r12, (.TOC. - 0b)@ha
 	addi	%r2, %r2, (.TOC. - 0b)@l
-	.localentry	arch_debug_call_with_fault_handler, . - arch_debug_call_with_fault_handler
+	.localentry	ppc64le_debug_fault_handler, . - ppc64le_debug_fault_handler
 
-	mflr	%r0
-	std	%r0, 16(%r1)
-	stdu	%r1, -48(%r1)
-	std	%r2, 24(%r1)
-
-	mr	%r12, %r5
-	mr	%r3, %r6
-	mtctr	%r12
-	bctrl
-
-	ld	%r2, 24(%r1)
-	addi	%r1, %r1, 48
-	ld	%r0, 16(%r1)
-	mtlr	%r0
-	blr
-FUNCTION_END(arch_debug_call_with_fault_handler)
+	ld	%r3, 32(%r1)
+	li	%r4, 1
+	bl	longjmp
+	nop
+FUNCTION_END(ppc64le_debug_fault_handler)
 
 
 /*	void ppc64le_context_switch(void** _oldStackPointer,

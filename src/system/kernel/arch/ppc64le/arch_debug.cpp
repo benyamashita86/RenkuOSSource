@@ -8,7 +8,9 @@
 
 #include <arch/debug.h>
 
+#include <setjmp.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <arch_cpu.h>
 #include <cpu.h>
@@ -201,6 +203,35 @@ stack_trace(int argc, char** argv)
 
 
 //	#pragma mark -
+
+
+// The stack frame a fault in the kernel debugger is handled on: the header
+// every frame starts with, and what ppc64le_debug_fault_handler() needs.
+struct debug_fault_frame {
+	uint64	header[4];
+	void*	jump_buffer;
+	uint64	padding;
+};
+
+extern "C" void ppc64le_debug_fault_handler();
+
+
+/*!	Calls the function, and returns through the jump buffer should that
+	touch memory it cannot get at.
+*/
+void
+arch_debug_call_with_fault_handler(cpu_ent* cpu, jmp_buf jumpBuffer,
+	void (*function)(void*), void* parameter)
+{
+	debug_fault_frame frame;
+	memset(&frame, 0, sizeof(frame));
+	frame.jump_buffer = jumpBuffer;
+
+	cpu->fault_handler = (addr_t)&ppc64le_debug_fault_handler;
+	cpu->fault_handler_stack_pointer = (addr_t)&frame;
+
+	function(parameter);
+}
 
 
 void
