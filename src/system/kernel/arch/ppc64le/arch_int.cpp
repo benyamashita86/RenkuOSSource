@@ -38,6 +38,9 @@ extern "C" void ppc64le_exception_handler(struct iframe* iframe);
 
 extern uint8 ppc64le_exception_vectors;
 extern uint8 ppc64le_exception_vectors_end;
+extern uint8 ppc64le_system_reset_vector;
+extern uint8 ppc64le_machine_check_vector;
+extern uint8 ppc64le_real_mode_vectors_end;
 
 // H_SET_MODE: where and how the processor enters the exception vectors
 static const uint64 kSetModeAddressTranslation = 3;
@@ -551,6 +554,12 @@ ppc64le_exception_handler(struct iframe* frame)
 			}
 			// fall through
 
+		case 0x100:	// system reset
+			// The only one who asks for this is somebody who wants to know
+			// what we are doing.
+			panic("system reset at ip %p", (void*)frame->srr0);
+			break;
+
 		default:
 			if (fromUser) {
 				handle_user_exception(frame);
@@ -608,6 +617,18 @@ arch_int_init(kernel_args* args)
 	size_t size = &ppc64le_exception_vectors_end - &ppc64le_exception_vectors;
 	memcpy(vectors, &ppc64le_exception_vectors, size);
 	arch_cpu_sync_icache(vectors, size);
+
+	// System reset and machine check do not move with the others: they are
+	// always taken in real mode, at their original vectors.
+	void* systemReset = (void*)(args->arch_args.physical_map.start + 0x100);
+	size = &ppc64le_machine_check_vector - &ppc64le_system_reset_vector;
+	memcpy(systemReset, &ppc64le_system_reset_vector, size);
+	arch_cpu_sync_icache(systemReset, size);
+
+	void* machineCheck = (void*)(args->arch_args.physical_map.start + 0x200);
+	size = &ppc64le_real_mode_vectors_end - &ppc64le_machine_check_vector;
+	memcpy(machineCheck, &ppc64le_machine_check_vector, size);
+	arch_cpu_sync_icache(machineCheck, size);
 
 	// Have exceptions taken with address translation on, which enters the
 	// vectors through our mapping of the physical memory.

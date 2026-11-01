@@ -47,6 +47,7 @@
 SYMBOL(ppc64le_exception_vectors):
 
 	. = ppc64le_exception_vectors + 0x100		// system reset
+.Lsystem_reset:
 	mtsprg1	%r13
 	mfsprg0	%r13
 	std	%r12, CPU_EXCEPTION_CONTEXT_R12(%r13)
@@ -54,6 +55,7 @@ SYMBOL(ppc64le_exception_vectors):
 	b	exception_vector_common
 
 	. = ppc64le_exception_vectors + 0x200		// machine check
+.Lmachine_check:
 	mtsprg1	%r13
 	mfsprg0	%r13
 	std	%r12, CPU_EXCEPTION_CONTEXT_R12(%r13)
@@ -240,6 +242,33 @@ exception_vector_common:
 
 
 
+/*	System reset and machine check are always taken in real mode, at their
+	original vectors. The code put there, see below, frees r12 and r13 and
+	jumps here with the count register in r13: we are still in real mode,
+	but at the address this block has in the mapping of the physical memory,
+	so that turning on address translation leaves us where we are. From then
+	on it is an exception like any other. The branches must not name a global
+	symbol: the linker would send them through its own code, which is not
+	part of what gets copied.
+*/
+#define ENTER_FROM_REAL_MODE \
+	mfmsr	%r12; \
+	ori	%r12, %r12, 0x30;		/* MSR[IR] and MSR[DR] */ \
+	mtmsrd	%r12; \
+	isync; \
+	mtctr	%r13; \
+	mfspr	%r12, 275;			/* SPRG3 */ \
+	mfsprg1	%r13
+
+system_reset_from_real_mode:
+	ENTER_FROM_REAL_MODE
+	b	.Lsystem_reset
+
+machine_check_from_real_mode:
+	ENTER_FROM_REAL_MODE
+	b	.Lmachine_check
+
+
 /*	Where RTAS returns to. It does so in big endian real mode, so this has to
 	be in low memory as well, and cannot use anything but registers RTAS
 	preserves: ppc64le_rtas_enter() has left
@@ -253,6 +282,27 @@ SYMBOL(ppc64le_rtas_return):
 	rfid
 
 SYMBOL(ppc64le_exception_vectors_end):
+
+
+/*	What goes to the vectors of system reset and machine check themselves.
+	The upper bits of an address do not matter in real mode.
+*/
+#define REAL_MODE_VECTOR(continuation) \
+	mtsprg1	%r13; \
+	mtspr	275, %r12;			/* SPRG3 */ \
+	lis	%r12, 0xc000; \
+	sldi	%r12, %r12, 32; \
+	ori	%r12, %r12, EXCEPTION_VECTORS_PHYSICAL_BASE \
+		+ (continuation - ppc64le_exception_vectors); \
+	mfctr	%r13; \
+	mtctr	%r12; \
+	bctr
+
+SYMBOL(ppc64le_system_reset_vector):
+	REAL_MODE_VECTOR(system_reset_from_real_mode)
+SYMBOL(ppc64le_machine_check_vector):
+	REAL_MODE_VECTOR(machine_check_from_real_mode)
+SYMBOL(ppc64le_real_mode_vectors_end):
 
 
 /*	The common part of all exceptions, entered from the vectors with
