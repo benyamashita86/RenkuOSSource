@@ -44,7 +44,7 @@ arch_rtc_get_hw_time(void)
 	}
 
 	struct tm time = {};
-	time.tm_year = values[1] - 1900;
+	time.tm_year = values[1] - RTC_EPOCH_BASE_YEAR;
 	time.tm_mon = values[2] - 1;
 	time.tm_mday = values[3];
 	time.tm_hour = values[4];
@@ -63,7 +63,7 @@ arch_rtc_set_hw_time(uint64 seconds)
 
 	// year, month, day, hour, minute, second, nanosecond
 	uint32 arguments[7] = {
-		(uint32)time.tm_year + 1900, (uint32)time.tm_mon + 1,
+		(uint32)time.tm_year + RTC_EPOCH_BASE_YEAR, (uint32)time.tm_mon + 1,
 		(uint32)time.tm_mday, (uint32)time.tm_hour, (uint32)time.tm_min,
 		(uint32)time.tm_sec, 0
 	};
