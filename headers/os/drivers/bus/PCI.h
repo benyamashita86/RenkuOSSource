@@ -94,6 +94,16 @@ typedef struct pci_controller_module_info {
 
 	status_t	(*finalize)(void *cookie);
 
+	// Optional, for controllers where the MSI-X vectors of a device are not
+	// ours to choose: these assign them, and enter them into its table.
+	status_t	(*allocate_msix_vectors)(void *cookie,
+				uint8 bus, uint8 device, uint8 function,
+				uint32 count, uint32 *startVector);
+
+	void		(*free_msix_vectors)(void *cookie,
+				uint8 bus, uint8 device, uint8 function,
+				uint32 count, uint32 startVector);
+
 } pci_controller_module_info;
 
 

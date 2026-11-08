@@ -2429,8 +2429,17 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 		info->pba_area_id = -1;
 	info->pba_address = address + info->pba_offset;
 
-	status_t result = msi_allocate_vectors(count, &info->start_vector,
-		&info->address_value, &info->data_value);
+	domain_data *domain = _GetDomainData(device->domain);
+	bool byController = domain->controller->allocate_msix_vectors != NULL;
+	status_t result;
+	if (byController) {
+		result = domain->controller->allocate_msix_vectors(
+			domain->controller_cookie, device->bus, device->device,
+			device->function, count, &info->start_vector);
+	} else {
+		result = msi_allocate_vectors(count, &info->start_vector,
+			&info->address_value, &info->data_value);
+	}
 	if (result != B_OK) {
 		delete_area(info->pba_area_id);
 		delete_area(info->table_area_id);
@@ -2447,10 +2456,12 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 	for (uint32 index = 0; index < count; index++) {
 		volatile uint32 *entry = (uint32*)(info->table_address + 16 * index);
 		*(entry + 3) |= PCI_msix_vctrl_mask;
-		*entry++ = info->address_value & 0xffffffff;
-		*entry++ = info->address_value >> 32;
-		*entry++ = data_value++;
-		*entry &= ~PCI_msix_vctrl_mask;
+		if (!byController) {
+			*entry = info->address_value & 0xffffffff;
+			*(entry + 1) = info->address_value >> 32;
+			*(entry + 2) = data_value++;
+		}
+		*(entry + 3) &= ~PCI_msix_vctrl_mask;
 	}
 
 	info->configured_count = count;
@@ -2673,7 +2684,14 @@ PCI::_UnconfigureMSIX(PCIDev *device)
 	WriteConfig(device, info->capability_offset + PCI_msix_control, 2,
 		info->control_value);
 
-	msi_free_vectors(info->configured_count, info->start_vector);
+	domain_data *domain = _GetDomainData(device->domain);
+	if (domain->controller->free_msix_vectors != NULL) {
+		domain->controller->free_msix_vectors(domain->controller_cookie,
+			device->bus, device->device, device->function,
+			info->configured_count, info->start_vector);
+	} else
+		msi_free_vectors(info->configured_count, info->start_vector);
+
 	for (uint8 index = 0; index < info->configured_count; index++) {
 		volatile uint32 *entry = (uint32*)(info->table_address + 16 * index);
 		if ((*(entry + 3) & PCI_msix_vctrl_mask) == 0)
