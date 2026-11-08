@@ -151,6 +151,48 @@ ppc64le_allocate_interrupt_vector(uint32 source)
 }
 
 
+/*!	Has as many consecutive vectors stand for the given sources, and returns
+	the first of them.
+*/
+int32
+ppc64le_allocate_interrupt_vectors(const uint32* sources, uint32 count)
+{
+	InterruptsSpinLocker locker(sSourcesLock);
+
+	uint32 free = 0;
+	for (int32 i = kFirstSourceVector; i < NUM_IO_VECTORS; i++) {
+		if (sSources[i] != 0) {
+			free = 0;
+			continue;
+		}
+
+		if (++free < count)
+			continue;
+
+		int32 first = i + 1 - count;
+		for (uint32 k = 0; k < count; k++)
+			sSources[first + k] = sources[k];
+
+		return first;
+	}
+
+	return -1;
+}
+
+
+void
+ppc64le_free_interrupt_vectors(int32 first, uint32 count)
+{
+	if (first < kFirstSourceVector || first + count > NUM_IO_VECTORS)
+		return;
+
+	InterruptsSpinLocker locker(sSourcesLock);
+
+	for (uint32 i = 0; i < count; i++)
+		sSources[first + i] = 0;
+}
+
+
 static void
 handle_external_interrupt()
 {

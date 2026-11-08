@@ -66,6 +66,11 @@ struct ppc64le_cpu_exception_context* ppc64le_get_cpu_exception_context(
 // left.
 int32 ppc64le_allocate_interrupt_vector(uint32 source);
 
+// The same for several sources at once, which get consecutive vectors, the
+// first of which is returned.
+int32 ppc64le_allocate_interrupt_vectors(const uint32* sources, uint32 count);
+void ppc64le_free_interrupt_vectors(int32 first, uint32 count);
+
 void ppc64le_init_cpu_exception_context(int32 cpu);
 void ppc64le_accept_interrupts(void);
 void ppc64le_send_inter_processor_interrupt(int32 cpu);
