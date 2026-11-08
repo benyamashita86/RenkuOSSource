@@ -2349,6 +2349,22 @@ PCI::DisableMSI(PCIDev *device)
 }
 
 
+/*!	Where the memory of a base register is on our side. The address the
+	device info has for it lacks its upper half if the register is a 32 bit
+	one, which matters when the host bridge maps those above 4 GB.
+*/
+static phys_addr_t
+bar_host_address(const pci_info &info, uint8 bar)
+{
+	phys_addr_t address = info.u.h0.base_registers_pci[bar];
+	uchar flags = info.u.h0.base_register_flags[bar];
+	if ((flags & PCI_address_type) == PCI_address_type_64)
+		address |= (uint64)info.u.h0.base_registers_pci[bar + 1] << 32;
+
+	return pci_ram_address(address);
+}
+
+
 uint32
 PCI::GetMSIXCount(PCIDev *device)
 {
@@ -2386,12 +2402,7 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 	// map the table bar
 	size_t tableSize = info->message_count * 16;
 	addr_t address;
-	phys_addr_t barAddr = device->info.u.h0.base_registers[info->table_bar];
-	uchar flags = device->info.u.h0.base_register_flags[info->table_bar];
-	if ((flags & PCI_address_type) == PCI_address_type_64) {
-		barAddr |= (uint64)device->info.u.h0.base_registers[
-			info->table_bar + 1] << 32;
-	}
+	phys_addr_t barAddr = bar_host_address(device->info, info->table_bar);
 	area_id area = map_physical_memory("msi table map",
 		barAddr, tableSize + info->table_offset,
 		B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
@@ -2403,12 +2414,7 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 
 	// and the pba bar if necessary
 	if (info->table_bar != info->pba_bar) {
-		barAddr = device->info.u.h0.base_registers[info->pba_bar];
-		flags = device->info.u.h0.base_register_flags[info->pba_bar];
-		if ((flags & PCI_address_type) == PCI_address_type_64) {
-			barAddr |= (uint64)device->info.u.h0.base_registers[
-				info->pba_bar + 1] << 32;
-		}
+		barAddr = bar_host_address(device->info, info->pba_bar);
 		area = map_physical_memory("msi pba map",
 			barAddr, tableSize + info->pba_offset,
 			B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
