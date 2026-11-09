@@ -9,6 +9,7 @@
 
 #include <AutoDeleter.h>
 
+#include <arch/cpu.h>
 #include <kernel.h>
 #include <util/AutoLock.h>
 #include <vm/vm.h>
@@ -758,6 +759,9 @@ BreakpointManager::_WriteMemory(addr_t _address, const void* _buffer,
 				"%lx\n", error);
 			break;
 		}
+
+		// what is written may well be code
+		arch_cpu_sync_icache(address, toWrite);
 
 		bytesWritten += toWrite;
 		address += toWrite;
