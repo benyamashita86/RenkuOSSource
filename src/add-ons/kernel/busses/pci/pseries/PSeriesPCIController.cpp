@@ -27,6 +27,14 @@ static const uint32 kRangeTypeMemory32 = 0x02000000;
 static const uint32 kRangeTypeMemory64 = 0x03000000;
 static const uint32 kRangePrefetchable = 0x40000000;
 
+// "ibm,change-msi": what kind of interrupts a function is to have
+static const uint32 kChangeMSIRemove = 0;
+static const uint32 kChangeMSIX = 4;
+// the result of an RTAS call that has to be repeated
+static const int32 kRTASBusy = -2;
+// the most MSI-X vectors a function gets
+static const uint32 kMaxMSIXVectors = 32;
+
 
 static inline uint64
 read_cells(const uint32* cells, int32 count)
@@ -58,7 +66,9 @@ PSeriesPCIController::PSeriesPCIController(device_node* node)
 	fNode(node),
 	fUnitID(0),
 	fReadConfigToken(-1),
-	fWriteConfigToken(-1)
+	fWriteConfigToken(-1),
+	fChangeMSIToken(-1),
+	fQuerySourceToken(-1)
 {
 }
 
@@ -138,6 +148,12 @@ PSeriesPCIController::_ReadResourceInfo()
 		dprintf("pseries PCI: RTAS cannot access the configuration space\n");
 		return B_NOT_SUPPORTED;
 	}
+
+	fChangeMSIToken = ppc64le_rtas_token("ibm,change-msi");
+	fQuerySourceToken = ppc64le_rtas_token(
+		"ibm,query-interrupt-source-number");
+	if (fChangeMSIToken >= 0 && fQuerySourceToken >= 0)
+		msi_set_interface(this);
 
 	DeviceNodePutter<&gDeviceManager> fdtNode(
 		gDeviceManager->get_parent_node(fNode));
@@ -409,4 +425,116 @@ PSeriesPCIController::Finalize()
 
 	_RouteBus(fdtModule, interruptMap, 0, NULL);
 	return B_OK;
+}
+
+
+//	#pragma mark - message signalled interrupts
+
+
+/*!	Asks the firmware to give the function \a count interrupts of the given
+	type, or to take them away again.
+*/
+status_t
+PSeriesPCIController::_ChangeMSI(uint8 bus, uint8 device, uint8 function,
+	uint32 type, uint32 count)
+{
+	// The call is repeated with the sequence number it returned for as
+	// long as the firmware is busy.
+	uint32 sequence = 1;
+	while (true) {
+		uint32 arguments[6] = {
+			config_address(bus, device, function, 0),
+			(uint32)(fUnitID >> 32), (uint32)fUnitID, type, count, sequence
+		};
+		uint32 returnValues[3];
+		status_t status = ppc64le_rtas_call(fChangeMSIToken, 6, arguments, 3,
+			returnValues);
+		if (status != B_OK)
+			return status;
+
+		if ((int32)returnValues[0] == kRTASBusy) {
+			sequence = returnValues[2];
+			snooze(1000);
+			continue;
+		}
+
+		if ((int32)returnValues[0] != 0)
+			return B_IO_ERROR;
+
+		return returnValues[1] == count ? B_OK : B_NO_MEMORY;
+	}
+}
+
+
+status_t
+PSeriesPCIController::AllocateMSIXVectors(uint8 bus, uint8 device,
+	uint8 function, uint32 count, uint32& _startVector)
+{
+	if (fChangeMSIToken < 0 || fQuerySourceToken < 0)
+		return B_UNSUPPORTED;
+	if (count == 0 || count > kMaxMSIXVectors)
+		return B_BAD_VALUE;
+
+	status_t status = _ChangeMSI(bus, device, function, kChangeMSIX, count);
+	if (status != B_OK) {
+		_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+		return status;
+	}
+
+	// which sources the entries of the table have got
+	uint32 sources[kMaxMSIXVectors];
+	for (uint32 i = 0; i < count; i++) {
+		uint32 arguments[4] = {
+			config_address(bus, device, function, 0),
+			(uint32)(fUnitID >> 32), (uint32)fUnitID, i
+		};
+		uint32 returnValues[3];
+		status = ppc64le_rtas_call(fQuerySourceToken, 4, arguments, 3,
+			returnValues);
+		if (status == B_OK && (int32)returnValues[0] != 0)
+			status = B_IO_ERROR;
+		if (status != B_OK) {
+			_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+			return status;
+		}
+
+		sources[i] = returnValues[1];
+	}
+
+	int32 vector = ppc64le_allocate_interrupt_vectors(sources, count);
+	if (vector < 0) {
+		dprintf("pseries PCI: out of interrupt vectors\n");
+		_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+		return B_NO_MEMORY;
+	}
+
+	dprintf("pseries PCI: %u:%u:%u uses %" B_PRIu32 " MSI-X sources from %#"
+		B_PRIx32 ", vectors from %" B_PRId32 "\n", bus, device, function,
+		count, sources[0], vector);
+	_startVector = vector;
+	return B_OK;
+}
+
+
+void
+PSeriesPCIController::FreeMSIXVectors(uint8 bus, uint8 device, uint8 function,
+	uint32 count, uint32 startVector)
+{
+	_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+	ppc64le_free_interrupt_vectors(startVector, count);
+}
+
+
+status_t
+PSeriesPCIController::AllocateVectors(uint32 count, uint32& startVector,
+	uint64& address, uint32& data)
+{
+	// The firmware has to know which device they are for.
+	return B_UNSUPPORTED;
+}
+
+
+void
+PSeriesPCIController::FreeVectors(uint32 count, uint32 startVector)
+{
 }

@@ -8,6 +8,7 @@
 #define _PSERIES_PCI_CONTROLLER_H_
 
 
+#include <arch/generic/msi.h>
 #include <bus/FDT.h>
 #include <bus/PCI.h>
 
@@ -19,8 +20,9 @@
 
 // The PCI host bridge of a logical partition. Its configuration space is not
 // accessible directly, but only through RTAS, which identifies the bridge by
-// its "bus unit ID".
-class PSeriesPCIController {
+// its "bus unit ID". The same goes for message signalled interrupts: the
+// firmware assigns the interrupt sources, and enters them into the device.
+class PSeriesPCIController : public MSIInterface {
 public:
 	// A PCI-to-PCI bridge on the way from the root bus to a device, and the
 	// bridges above it.
@@ -54,6 +56,19 @@ public:
 									pci_resource_range* _range);
 			status_t			Finalize();
 
+			status_t			AllocateMSIXVectors(uint8 bus, uint8 device,
+									uint8 function, uint32 count,
+									uint32& _startVector);
+			void				FreeMSIXVectors(uint8 bus, uint8 device,
+									uint8 function, uint32 count,
+									uint32 startVector);
+
+	// MSIInterface
+	virtual	status_t			AllocateVectors(uint32 count,
+									uint32& startVector, uint64& address,
+									uint32& data);
+	virtual	void				FreeVectors(uint32 count, uint32 startVector);
+
 private:
 			status_t			_ReadResourceInfo();
 			void				_RouteInterrupt(
@@ -64,12 +79,16 @@ private:
 			void				_RouteBus(fdt_device_module_info* fdtModule,
 									struct fdt_interrupt_map* interruptMap,
 									uint8 bus, const bridge_path* bridge);
+			status_t			_ChangeMSI(uint8 bus, uint8 device,
+									uint8 function, uint32 type, uint32 count);
 
 private:
 			device_node*		fNode;
 			uint64				fUnitID;
 			int32				fReadConfigToken;
 			int32				fWriteConfigToken;
+			int32				fChangeMSIToken;
+			int32				fQuerySourceToken;
 			Vector<pci_resource_range> fResourceRanges;
 };
 
