@@ -120,6 +120,10 @@ struct thread_debug_info {
 		// the signals the debugger wishes not to be notified of, when they
 		// occur the next time
 
+	void*		stepped_over_breakpoint;
+		// where the thread executes a single instruction with the software
+		// breakpoint taken out, for lack of hardware breakpoints
+
 	// profiling related part; if samples != NULL, the thread is profiled
 	struct {
 		union {

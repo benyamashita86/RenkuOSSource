@@ -423,7 +423,11 @@ BreakpointManager::WriteMemory(void* _address, const void* _buffer, size_t size,
 }
 
 
-void
+/*!	To be called before a thread continues at the given address.
+	Returns whether the thread has to do so for a single instruction only,
+	after which BreakpointSteppedOver() is to be called.
+*/
+bool
 BreakpointManager::PrepareToContinue(void* _address)
 {
 	const addr_t address = (addr_t)_address;
@@ -433,24 +437,62 @@ BreakpointManager::PrepareToContinue(void* _address)
 	// Check whether there's a software breakpoint at the continuation address.
 	InstalledBreakpoint* installed = fBreakpoints.Lookup(address);
 	if (installed == NULL || !installed->breakpoint->software)
-		return;
+		return false;
 
+#if DEBUG_MAX_BREAKPOINTS > 0
 	// We need to replace the software breakpoint by a hardware one, or
 	// we can't continue the thread.
 	Breakpoint* breakpoint = _GetUnusedHardwareBreakpoint(true);
 	if (breakpoint == NULL) {
 		dprintf("Failed to allocate a hardware breakpoint.\n");
-		return;
+		return false;
 	}
 
 	status_t error = _InstallHardwareBreakpoint(breakpoint, address);
 	if (error != B_OK)
-		return;
+		return false;
 
 	_UninstallSoftwareBreakpoint(installed->breakpoint);
 
 	breakpoint->installedBreakpoint = installed;
 	installed->breakpoint = breakpoint;
+
+	return false;
+#else
+	// There are no hardware breakpoints to replace it with. The thread
+	// executes the instruction with the breakpoint taken out instead.
+	Breakpoint* breakpoint = installed->breakpoint;
+	if (breakpoint->steppingThreads++ == 0) {
+		size_t bytesWritten;
+		_WriteMemory(address, breakpoint->softwareData,
+			DEBUG_SOFTWARE_BREAKPOINT_SIZE, bytesWritten);
+	}
+
+	return true;
+#endif
+}
+
+
+/*!	Puts the software breakpoint back that PrepareToContinue() has taken out
+	for a thread.
+*/
+void
+BreakpointManager::BreakpointSteppedOver(void* _address)
+{
+	const addr_t address = (addr_t)_address;
+
+	WriteLocker locker(fLock);
+
+	InstalledBreakpoint* installed = fBreakpoints.Lookup(address);
+	if (installed == NULL || !installed->breakpoint->software)
+		return;
+
+	Breakpoint* breakpoint = installed->breakpoint;
+	if (breakpoint->steppingThreads > 0 && --breakpoint->steppingThreads == 0) {
+		size_t bytesWritten;
+		_WriteMemory(address, DEBUG_SOFTWARE_BREAKPOINT,
+			DEBUG_SOFTWARE_BREAKPOINT_SIZE, bytesWritten);
+	}
 }
 
 
@@ -499,6 +541,7 @@ BreakpointManager::_InstallSoftwareBreakpoint(InstalledBreakpoint* installed,
 	breakpoint->installedBreakpoint = installed;
 	breakpoint->used = true;
 	breakpoint->software = true;
+	breakpoint->steppingThreads = 0;
 
 	// save the memory where the software breakpoint shall be installed
 	size_t bytesTransferred;

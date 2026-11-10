@@ -312,6 +312,7 @@ init_thread_debug_info(struct thread_debug_info *info)
 		info->debug_port = -1;
 		info->ignore_signals = 0;
 		info->ignore_signals_once = 0;
+		info->stepped_over_breakpoint = NULL;
 		info->profile.sample_area = -1;
 		info->profile.interval = 0;
 		info->profile.samples = NULL;
@@ -341,6 +342,7 @@ clear_thread_debug_info(struct thread_debug_info *info, bool dying)
 		info->debug_port = -1;
 		info->ignore_signals = 0;
 		info->ignore_signals_once = 0;
+		info->stepped_over_breakpoint = NULL;
 		info->profile.sample_area = -1;
 		info->profile.interval = 0;
 		info->profile.samples = NULL;
@@ -799,7 +801,8 @@ thread_hit_debug_event(debug_debugger_message event, const void *message,
 	// Prepare to continue -- we install a debugger change condition, so no one
 	// will change the debugger while we're playing with the breakpoint manager.
 	// TODO: Maybe better use ref-counting and a flag in the breakpoint manager.
-	Team* team = thread_get_current_thread()->team;
+	Thread* thread = thread_get_current_thread();
+	Team* team = thread->team;
 	ConditionVariable debugChangeCondition;
 	debugChangeCondition.Init(team, "debug change condition");
 	prepare_debugger_change(team, debugChangeCondition);
@@ -807,8 +810,12 @@ thread_hit_debug_event(debug_debugger_message event, const void *message,
 	if (team->debug_info.breakpoint_manager != NULL) {
 		bool isSyscall;
 		void* pc = arch_debug_get_interrupt_pc(&isSyscall);
-		if (pc != NULL && !isSyscall)
-			team->debug_info.breakpoint_manager->PrepareToContinue(pc);
+		if (pc != NULL && !isSyscall
+			&& team->debug_info.breakpoint_manager->PrepareToContinue(pc)) {
+			// the thread gets past the breakpoint by single stepping
+			thread->debug_info.stepped_over_breakpoint = pc;
+			arch_update_thread_single_step();
+		}
 	}
 
 	finish_debugger_change(team);
@@ -1305,8 +1312,33 @@ user_debug_watchpoint_hit()
 void
 user_debug_single_stepped()
 {
-	// clear the single-step thread flag
 	Thread* thread = thread_get_current_thread();
+
+	// If the thread has only got past a breakpoint, that goes back in.
+	if (void* address = thread->debug_info.stepped_over_breakpoint) {
+		thread->debug_info.stepped_over_breakpoint = NULL;
+
+		Team* team = thread->team;
+		ConditionVariable debugChangeCondition;
+		debugChangeCondition.Init(team, "debug change condition");
+		prepare_debugger_change(team, debugChangeCondition);
+
+		if (team->debug_info.breakpoint_manager != NULL) {
+			team->debug_info.breakpoint_manager->BreakpointSteppedOver(
+				address);
+		}
+
+		finish_debugger_change(team);
+
+		if ((atomic_get(&thread->debug_info.flags)
+				& B_THREAD_DEBUG_SINGLE_STEP) == 0) {
+			// the debugger has not asked for this step
+			arch_update_thread_single_step();
+			return;
+		}
+	}
+
+	// clear the single-step thread flag
 	atomic_and(&thread->flags, ~(int32)THREAD_FLAGS_SINGLE_STEP);
 
 	// prepare the message

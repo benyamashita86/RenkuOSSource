@@ -36,7 +36,8 @@ public:
 			status_t			WriteMemory(void* _address, const void* _buffer,
 									size_t size, size_t& bytesWritten);
 
-			void				PrepareToContinue(void* address);
+			bool				PrepareToContinue(void* address);
+			void				BreakpointSteppedOver(void* address);
 
 private:
 			struct InstalledBreakpoint;
@@ -46,6 +47,7 @@ private:
 				InstalledBreakpoint*	installedBreakpoint;
 				bool					used;
 				bool					software;
+				int32					steppingThreads;
 				uint8					softwareData[
 											DEBUG_SOFTWARE_BREAKPOINT_SIZE];
 			};
