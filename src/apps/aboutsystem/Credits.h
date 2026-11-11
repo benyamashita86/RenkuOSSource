@@ -522,6 +522,7 @@ static const Translation kTranslations[] = {
 #define kRenkuOSCurrentContributors \
 	"Jimmy Shaka\n" \
 	"Michiel van Dijk\n" \
+	"Ben Yamashita\n" \
 	"\n"
 
 #define kCurrentMaintainers \
