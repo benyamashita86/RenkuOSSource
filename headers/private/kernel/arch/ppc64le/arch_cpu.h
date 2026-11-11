@@ -17,6 +17,7 @@
 #define MSR_PR		(1UL << 14)		// problem state (userland)
 #define MSR_FP		(1UL << 13)		// floating point available
 #define MSR_ME		(1UL << 12)		// machine check enabled
+#define MSR_SE		(1UL << 10)		// trace after each instruction
 #define MSR_IR		(1UL << 5)		// instruction address translation
 #define MSR_DR		(1UL << 4)		// data address translation
 #define MSR_RI		(1UL << 1)		// recoverable interrupt

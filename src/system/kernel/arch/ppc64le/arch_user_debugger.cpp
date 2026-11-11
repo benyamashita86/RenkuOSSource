@@ -14,9 +14,19 @@
 #include <driver_settings.h>
 #include <interrupts.h>
 #include <thread.h>
+#include <user_debugger.h>
 
 
-// TODO: break- and watchpoints, single stepping
+// There are no hardware breakpoints or watchpoints. Breakpoints are planted in
+// the code as trap instructions, see below. Watchpoints would need the data
+// address watch register, which the hypervisor withholds from its guests on
+// the POWER9 because of a fault in the processor, and bare metal is not
+// supported yet.
+
+
+// the instruction "trap"
+const uint8 kPPC64LESoftwareBreakpoint[DEBUG_SOFTWARE_BREAKPOINT_SIZE]
+	= { 0x08, 0x00, 0xe0, 0x7f };
 
 
 /*!	Returns the iframe of the exception that has brought the thread from
@@ -81,9 +91,29 @@ arch_destroy_thread_debug_info(struct arch_thread_debug_info* info)
 }
 
 
+/*!	Whether the thread is meant to be interrupted after the next instruction:
+	either the debugger wants it to, or it gets past a breakpoint that way.
+*/
+static bool
+is_single_stepping(Thread* thread)
+{
+	return (thread->debug_info.flags & B_THREAD_DEBUG_SINGLE_STEP) != 0
+		|| thread->debug_info.stepped_over_breakpoint != NULL;
+}
+
+
 void
 arch_update_thread_single_step()
 {
+	Thread* thread = thread_get_current_thread();
+	struct iframe* frame = get_user_iframe(thread);
+	if (frame == NULL)
+		return;
+
+	if (is_single_stepping(thread))
+		frame->srr1 |= MSR_SE;
+	else
+		frame->srr1 &= ~MSR_SE;
 }
 
 
@@ -180,4 +210,22 @@ bool
 arch_has_breakpoints(struct arch_team_debug_info* info)
 {
 	return false;
+}
+
+
+/*!	A thread in userland has executed the one instruction it was meant to.
+	Interrupts are disabled.
+*/
+void
+ppc64le_handle_trace_exception(struct iframe* frame)
+{
+	if (!is_single_stepping(thread_get_current_thread())) {
+		// nobody is interested anymore
+		frame->srr1 &= ~MSR_SE;
+		return;
+	}
+
+	enable_interrupts();
+	user_debug_single_stepped();
+	disable_interrupts();
 }

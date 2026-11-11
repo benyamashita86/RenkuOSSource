@@ -468,6 +468,10 @@ handle_user_exception(struct iframe* frame)
 			}
 			break;
 
+		case 0xd00:	// trace
+			ppc64le_handle_trace_exception(frame);
+			return;
+
 		default:
 			// most likely a facility of the processor userland is not
 			// allowed to use
