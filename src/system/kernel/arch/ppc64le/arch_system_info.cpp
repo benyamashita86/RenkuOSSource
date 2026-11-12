@@ -8,12 +8,14 @@
 
 #include <arch/system_info.h>
 
+#include <arch_cpu.h>
 #include <boot/kernel_args.h>
 #include <kernel.h>
 #include <smp.h>
 
 
 static uint64 sCPUClockFrequency;
+static uint32 sProcessorVersion;
 
 
 status_t
@@ -38,7 +40,7 @@ arch_fill_topology_node(cpu_topology_node_info* node, int32 cpu)
 			break;
 
 		case B_TOPOLOGY_CORE:
-			node->data.core.model = 0;
+			node->data.core.model = sProcessorVersion;
 			node->data.core.default_frequency = sCPUClockFrequency;
 			break;
 
@@ -52,6 +54,9 @@ status_t
 arch_system_info_init(kernel_args* args)
 {
 	sCPUClockFrequency = args->arch_args.cpu_frequency;
+
+	// all processors of a machine are of the same kind
+	sProcessorVersion = get_pvr() >> 16;
 	return B_OK;
 }
 

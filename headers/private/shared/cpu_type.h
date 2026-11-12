@@ -414,6 +414,21 @@ get_cpu_model_string(enum cpu_platform platform, enum cpu_vendor cpuVendor,
 		return NULL;
 	}
 
+	if (platform == B_CPU_PPC_64) {
+		// the model is the processor version, the upper half of the PVR
+		if (cpuVendor == B_CPU_VENDOR_IBM) {
+			switch (cpuModel) {
+				case 0x004e:
+					return "POWER9";
+				case 0x0080:
+					return "POWER10";
+				case 0x0082:
+					return "POWER11";
+			}
+		}
+		return NULL;
+	}
+
 #if defined(__i386__) || defined(__x86_64__)
 	if (platform != B_CPU_x86 && platform != B_CPU_x86_64)
 		return NULL;
