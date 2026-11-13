@@ -361,18 +361,6 @@ CopyDirectoryToPackage data : <mimedb>mime_db : : : isTarget ;
 # Deskbar menu symlinks
 
 # "Applications" links
-DESKBAR_APPLICATIONS =
-	ActivityMonitor
-	CharacterMap DeskCalc
-	Devices
-	DiskProbe
-	DriveSetup
-	DiskUsage
-	Expander
-	Installer
-	StyledEdit
-	Terminal
-;
 local linkTarget ;
 for linkTarget in $(DESKBAR_APPLICATIONS) {
 	AddSymlinkToPackage data deskbar menu Applications
@@ -380,13 +368,6 @@ for linkTarget in $(DESKBAR_APPLICATIONS) {
 }
 
 # "Desktop applets" links
-DESKBAR_DESKTOP_APPLETS =
-	LaunchBox
-	NetworkStatus
-	PowerStatus
-	ProcessController
-	Workspaces
-;
 for linkTarget in $(DESKBAR_DESKTOP_APPLETS) {
 	AddSymlinkToPackage data deskbar menu Desktop\ applets
 		: ../../../../apps/$(linkTarget) : $(linkTarget) ;
