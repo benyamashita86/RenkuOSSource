@@ -101,8 +101,11 @@ if $(HAIKU_CC_IS_LEGACY_GCC_$(architecture)) = 1 {
 
 
 # Deskbar menu symlinks
-AddSymlinkToPackage data deskbar menu Applications
-	: ../../../../apps/Debugger : Debugger ;
+if [ FIsBuildFeatureEnabled libedit ] {
+	# the Debugger is not built without it
+	AddSymlinkToPackage data deskbar menu Applications
+		: ../../../../apps/Debugger : Debugger ;
+}
 
 # Debugging tools
 SEARCH on leak_analyser.sh = [ FDirName $(HAIKU_TOP) src bin ] ;
