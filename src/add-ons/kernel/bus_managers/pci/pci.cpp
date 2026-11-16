@@ -2227,21 +2227,32 @@ PCI::ConfigureMSI(PCIDev *device, uint32 count, uint32 *startVector)
 	if (info->configured_count != 0)
 		return B_BUSY;
 
-	status_t result = msi_allocate_vectors(count, &info->start_vector,
-		&info->address_value, &info->data_value);
+	domain_data *domain = _GetDomainData(device->domain);
+	bool byController = domain->controller->allocate_msi_vectors != NULL;
+	status_t result;
+	if (byController) {
+		result = domain->controller->allocate_msi_vectors(
+			domain->controller_cookie, device->bus, device->device,
+			device->function, count, &info->start_vector);
+	} else {
+		result = msi_allocate_vectors(count, &info->start_vector,
+			&info->address_value, &info->data_value);
+	}
 	if (result != B_OK)
 		return result;
 
 	uint8 offset = info->capability_offset;
-	WriteConfig(device, offset + PCI_msi_address, 4,
-		info->address_value & 0xffffffff);
-	if (info->control_value & PCI_msi_control_64bit) {
-		WriteConfig(device, offset + PCI_msi_address_high, 4,
-			info->address_value >> 32);
-		WriteConfig(device, offset + PCI_msi_data_64bit, 2,
-			info->data_value);
-	} else
-		WriteConfig(device, offset + PCI_msi_data, 2, info->data_value);
+	if (!byController) {
+		WriteConfig(device, offset + PCI_msi_address, 4,
+			info->address_value & 0xffffffff);
+		if (info->control_value & PCI_msi_control_64bit) {
+			WriteConfig(device, offset + PCI_msi_address_high, 4,
+				info->address_value >> 32);
+			WriteConfig(device, offset + PCI_msi_data_64bit, 2,
+				info->data_value);
+		} else
+			WriteConfig(device, offset + PCI_msi_data, 2, info->data_value);
+	}
 
 	info->control_value &= ~PCI_msi_control_mme_mask;
 	info->control_value |= (ffs(count) - 1) << 4;
@@ -2271,7 +2282,13 @@ PCI::UnconfigureMSI(PCIDev *device)
 	if (info->configured_count == 0)
 		return B_NO_INIT;
 
-	msi_free_vectors(info->configured_count, info->start_vector);
+	domain_data *domain = _GetDomainData(device->domain);
+	if (domain->controller->free_msi_vectors != NULL) {
+		domain->controller->free_msi_vectors(domain->controller_cookie,
+			device->bus, device->device, device->function,
+			info->configured_count, info->start_vector);
+	} else
+		msi_free_vectors(info->configured_count, info->start_vector);
 
 	info->control_value &= ~PCI_msi_control_mme_mask;
 	WriteConfig(device, info->capability_offset + PCI_msi_control, 2,

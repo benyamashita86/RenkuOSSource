@@ -104,6 +104,16 @@ typedef struct pci_controller_module_info {
 				uint8 bus, uint8 device, uint8 function,
 				uint32 count, uint32 startVector);
 
+	// The same for MSI: these assign the vectors, and set the address and
+	// the data of the messages in the capability of the device.
+	status_t	(*allocate_msi_vectors)(void *cookie,
+				uint8 bus, uint8 device, uint8 function,
+				uint32 count, uint32 *startVector);
+
+	void		(*free_msi_vectors)(void *cookie,
+				uint8 bus, uint8 device, uint8 function,
+				uint32 count, uint32 startVector);
+
 } pci_controller_module_info;
 
 
