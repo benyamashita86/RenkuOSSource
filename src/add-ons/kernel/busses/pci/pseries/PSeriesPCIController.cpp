@@ -27,13 +27,14 @@ static const uint32 kRangeTypeMemory32 = 0x02000000;
 static const uint32 kRangeTypeMemory64 = 0x03000000;
 static const uint32 kRangePrefetchable = 0x40000000;
 
-// "ibm,change-msi": what kind of interrupts a function is to have
-static const uint32 kChangeMSIRemove = 0;
+// "ibm,change-msi": what kind of interrupts a function is to have. Asking
+// for none of them gives back the ones it has.
+static const uint32 kChangeMSI = 3;
 static const uint32 kChangeMSIX = 4;
 // the result of an RTAS call that has to be repeated
 static const int32 kRTASBusy = -2;
-// the most MSI-X vectors a function gets
-static const uint32 kMaxMSIXVectors = 32;
+// the most MSI or MSI-X vectors a function gets
+static const uint32 kMaxMSIVectors = 32;
 
 
 static inline uint64
@@ -466,23 +467,28 @@ PSeriesPCIController::_ChangeMSI(uint8 bus, uint8 device, uint8 function,
 }
 
 
+/*!	Has the firmware give the function \a count interrupts of the given
+	type, and makes vectors for them. The firmware lets the device know
+	which interrupts they are: it fills in the MSI-X table, or the address
+	and the data of the MSI capability.
+*/
 status_t
-PSeriesPCIController::AllocateMSIXVectors(uint8 bus, uint8 device,
-	uint8 function, uint32 count, uint32& _startVector)
+PSeriesPCIController::_AllocateVectors(uint8 bus, uint8 device,
+	uint8 function, uint32 type, uint32 count, uint32& _startVector)
 {
 	if (fChangeMSIToken < 0 || fQuerySourceToken < 0)
 		return B_UNSUPPORTED;
-	if (count == 0 || count > kMaxMSIXVectors)
+	if (count == 0 || count > kMaxMSIVectors)
 		return B_BAD_VALUE;
 
-	status_t status = _ChangeMSI(bus, device, function, kChangeMSIX, count);
+	status_t status = _ChangeMSI(bus, device, function, type, count);
 	if (status != B_OK) {
-		_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+		_ChangeMSI(bus, device, function, type, 0);
 		return status;
 	}
 
-	// which sources the entries of the table have got
-	uint32 sources[kMaxMSIXVectors];
+	// which sources the interrupts have got
+	uint32 sources[kMaxMSIVectors];
 	for (uint32 i = 0; i < count; i++) {
 		uint32 arguments[4] = {
 			config_address(bus, device, function, 0),
@@ -494,7 +500,7 @@ PSeriesPCIController::AllocateMSIXVectors(uint8 bus, uint8 device,
 		if (status == B_OK && (int32)returnValues[0] != 0)
 			status = B_IO_ERROR;
 		if (status != B_OK) {
-			_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+			_ChangeMSI(bus, device, function, type, 0);
 			return status;
 		}
 
@@ -504,15 +510,33 @@ PSeriesPCIController::AllocateMSIXVectors(uint8 bus, uint8 device,
 	int32 vector = ppc64le_allocate_interrupt_vectors(sources, count);
 	if (vector < 0) {
 		dprintf("pseries PCI: out of interrupt vectors\n");
-		_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
+		_ChangeMSI(bus, device, function, type, 0);
 		return B_NO_MEMORY;
 	}
 
-	dprintf("pseries PCI: %u:%u:%u uses %" B_PRIu32 " MSI-X sources from %#"
+	dprintf("pseries PCI: %u:%u:%u uses %" B_PRIu32 " %s sources from %#"
 		B_PRIx32 ", vectors from %" B_PRId32 "\n", bus, device, function,
-		count, sources[0], vector);
+		count, type == kChangeMSIX ? "MSI-X" : "MSI", sources[0], vector);
 	_startVector = vector;
 	return B_OK;
+}
+
+
+void
+PSeriesPCIController::_FreeVectors(uint8 bus, uint8 device, uint8 function,
+	uint32 type, uint32 count, uint32 startVector)
+{
+	_ChangeMSI(bus, device, function, type, 0);
+	ppc64le_free_interrupt_vectors(startVector, count);
+}
+
+
+status_t
+PSeriesPCIController::AllocateMSIXVectors(uint8 bus, uint8 device,
+	uint8 function, uint32 count, uint32& _startVector)
+{
+	return _AllocateVectors(bus, device, function, kChangeMSIX, count,
+		_startVector);
 }
 
 
@@ -520,8 +544,24 @@ void
 PSeriesPCIController::FreeMSIXVectors(uint8 bus, uint8 device, uint8 function,
 	uint32 count, uint32 startVector)
 {
-	_ChangeMSI(bus, device, function, kChangeMSIRemove, 0);
-	ppc64le_free_interrupt_vectors(startVector, count);
+	_FreeVectors(bus, device, function, kChangeMSIX, count, startVector);
+}
+
+
+status_t
+PSeriesPCIController::AllocateMSIVectors(uint8 bus, uint8 device,
+	uint8 function, uint32 count, uint32& _startVector)
+{
+	return _AllocateVectors(bus, device, function, kChangeMSI, count,
+		_startVector);
+}
+
+
+void
+PSeriesPCIController::FreeMSIVectors(uint8 bus, uint8 device, uint8 function,
+	uint32 count, uint32 startVector)
+{
+	_FreeVectors(bus, device, function, kChangeMSI, count, startVector);
 }
 
 

@@ -62,6 +62,12 @@ public:
 			void				FreeMSIXVectors(uint8 bus, uint8 device,
 									uint8 function, uint32 count,
 									uint32 startVector);
+			status_t			AllocateMSIVectors(uint8 bus, uint8 device,
+									uint8 function, uint32 count,
+									uint32& _startVector);
+			void				FreeMSIVectors(uint8 bus, uint8 device,
+									uint8 function, uint32 count,
+									uint32 startVector);
 
 	// MSIInterface
 	virtual	status_t			AllocateVectors(uint32 count,
@@ -81,6 +87,12 @@ private:
 									uint8 bus, const bridge_path* bridge);
 			status_t			_ChangeMSI(uint8 bus, uint8 device,
 									uint8 function, uint32 type, uint32 count);
+			status_t			_AllocateVectors(uint8 bus, uint8 device,
+									uint8 function, uint32 type, uint32 count,
+									uint32& _startVector);
+			void				_FreeVectors(uint8 bus, uint8 device,
+									uint8 function, uint32 type, uint32 count,
+									uint32 startVector);
 
 private:
 			device_node*		fNode;

@@ -70,6 +70,17 @@ static pci_controller_module_info sPCIControllerDriver = {
 			uint8 function, uint32 count, uint32 startVector) {
 		static_cast<PSeriesPCIController*>(cookie)->FreeMSIXVectors(bus,
 			device, function, count, startVector);
+	},
+	.allocate_msi_vectors = [](void* cookie, uint8 bus, uint8 device,
+			uint8 function, uint32 count, uint32* _startVector) {
+		return static_cast<PSeriesPCIController*>(cookie)
+			->AllocateMSIVectors(bus, device, function, count,
+				*_startVector);
+	},
+	.free_msi_vectors = [](void* cookie, uint8 bus, uint8 device,
+			uint8 function, uint32 count, uint32 startVector) {
+		static_cast<PSeriesPCIController*>(cookie)->FreeMSIVectors(bus,
+			device, function, count, startVector);
 	}
 };
 
