@@ -390,7 +390,9 @@ ahci_dma_high_address(device_node *parent)
 		pci->write_pci_config(device, PCI_command, 2,
 			pcicmd | PCI_command_memory);
 	}
-	regsAddress = info.u.h0.base_registers[5];
+	// not base_registers: with a host bridge that maps the 32 bit memory
+	// of the bus above 4 GB on our side, the address does not fit in there
+	regsAddress = pci->ram_address(device, info.u.h0.base_registers_pci[5]);
 
 probe:
 	// CAP is the first register of the HBA's generic host control block, so a

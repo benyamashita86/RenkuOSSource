@@ -134,7 +134,10 @@ AHCIController::InitPCI(phys_addr_t *_address, size_t *_size)
 		return B_ERROR;
 	}
 
-	phys_addr_t addr = pciInfo.u.h0.base_registers[5];
+	// not base_registers: with a host bridge that maps the 32 bit memory
+	// of the bus above 4 GB on our side, the address does not fit in there
+	phys_addr_t addr = fPCI->ram_address(fPCIDevice,
+		pciInfo.u.h0.base_registers_pci[5]);
 	size_t size = pciInfo.u.h0.base_register_sizes[5];
 
 	TRACE("registers at %#" B_PRIxPHYSADDR ", size %#" B_PRIxSIZE "\n", addr,
