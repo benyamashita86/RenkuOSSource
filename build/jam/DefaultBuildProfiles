@@ -146,7 +146,8 @@ rule DefineDefaultBuildProfiles
 
 			# The arm64 nightlies are the user-facing RenkuOS images: build them
 			# without the costly KDEBUG_LEVEL 2 checks, like a Haiku release.
-			if $(HAIKU_PACKAGING_ARCHS[1]) = arm64 {
+			# The same goes for ppc64le.
+			if $(HAIKU_PACKAGING_ARCHS[1]) in arm64 ppc64le {
 				HAIKU_KDEBUG_LEVEL ?= 1 ;
 			}
 
@@ -245,6 +246,13 @@ rule DefineDefaultBuildProfiles
 			Echo Building Haiku Bootstrap ;
 			HAIKU_IMAGE_HOST_NAME ?= shredder ;
 			HAIKU_IMAGE_SIZE ?= 20000 ;
+
+			# The ppc64le bootstrap image is what its packages get built on:
+			# the KDEBUG_LEVEL 2 checks cost a fifth of the time it takes
+			# to start a process there.
+			if $(HAIKU_PACKAGING_ARCHS[1]) = ppc64le {
+				HAIKU_KDEBUG_LEVEL ?= 1 ;
+			}
 
 			AddHaikuImageSystemPackages
 				binutils
