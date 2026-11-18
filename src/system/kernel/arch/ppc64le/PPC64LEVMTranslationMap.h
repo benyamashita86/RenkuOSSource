@@ -73,6 +73,8 @@ private:
 			uint64*				_LookupEntry(addr_t virtualAddress,
 									bool allocate,
 									vm_page_reservation* reservation);
+			uint64*				_FindEntry(addr_t virtualAddress,
+									addr_t& _next);
 			void				_FreeTable(phys_addr_t table, int32 level,
 									vm_page_reservation* reservation);
 	inline	void				_InvalidatePage(addr_t address);

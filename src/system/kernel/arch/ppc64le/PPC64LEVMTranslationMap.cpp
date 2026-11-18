@@ -343,6 +343,39 @@ PPC64LEVMTranslationMap::_LookupEntry(addr_t virtualAddress, bool allocate,
 }
 
 
+/*!	Returns the entry for the given address in the lowest level of the tree,
+	like _LookupEntry() when it does not allocate. \a _next is set to where
+	someone going through a range of addresses is to continue: the next
+	page, or what follows the range a missing table would have covered.
+*/
+uint64*
+PPC64LEVMTranslationMap::_FindEntry(addr_t virtualAddress, addr_t& _next)
+{
+	_next = virtualAddress + B_PAGE_SIZE;
+
+	if (fRoot == 0)
+		return NULL;
+
+	uint64* table = (uint64*)VirtFromPhys(fRoot);
+
+	for (int32 level = 0; level < RADIX_LEVELS - 1; level++) {
+		uint64 value = entry_load(&table[radix_index(virtualAddress, level)]);
+
+		if ((value & RADIX_PTE_VALID) == 0 || (value & RADIX_PTE_LEAF) != 0) {
+			// no table: nothing of what it would cover is mapped
+			int32 shift = level == 0 ? RADIX_ROOT_SHIFT
+				: RADIX_LEVEL2_SHIFT - (level - 1) * RADIX_INDEX_BITS;
+			_next = (virtualAddress | (((addr_t)1 << shift) - 1)) + 1;
+			return NULL;
+		}
+
+		table = (uint64*)VirtFromPhys(value & RADIX_PTE_ADDRESS_MASK);
+	}
+
+	return &table[radix_index(virtualAddress, RADIX_LEVELS - 1)];
+}
+
+
 bool
 PPC64LEVMTranslationMap::Lock()
 {
@@ -426,8 +459,9 @@ PPC64LEVMTranslationMap::Unmap(addr_t start, addr_t end)
 
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
-	for (addr_t page = start; page < end; page += B_PAGE_SIZE) {
-		uint64* entry = _LookupEntry(page, false, NULL);
+	addr_t next;
+	for (addr_t page = start; page < end && page >= start; page = next) {
+		uint64* entry = _FindEntry(page, next);
 		if (entry == NULL)
 			continue;
 
@@ -508,8 +542,9 @@ PPC64LEVMTranslationMap::UnmapPages(VMArea* area, addr_t base, size_t size,
 	RecursiveLocker locker(fLock);
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
-	for (addr_t start = base; start < end; start += B_PAGE_SIZE) {
-		uint64* entry = _LookupEntry(start, false, NULL);
+	addr_t next;
+	for (addr_t start = base; start < end && start >= base; start = next) {
+		uint64* entry = _FindEntry(start, next);
 		if (entry == NULL)
 			continue;
 
@@ -528,10 +563,10 @@ PPC64LEVMTranslationMap::UnmapPages(VMArea* area, addr_t base, size_t size,
 				(oldEntry & RADIX_PTE_ADDRESS_MASK) / B_PAGE_SIZE, accessed,
 				(oldEntry & RADIX_PTE_CHANGED) != 0, updatePageQueue, &queue);
 		}
-
-		// flush explicitly, since we directly use the lock
-		Flush();
 	}
+
+	// flush explicitly, since we directly use the lock
+	Flush();
 
 	// A page that was written to between the entry being read and the flush
 	// loses its changed flag here, as in UnmapPage(). That does no harm: the
@@ -600,8 +635,9 @@ PPC64LEVMTranslationMap::Protect(addr_t base, addr_t top, uint32 attributes,
 		| RADIX_PTE_WRITE | RADIX_PTE_EXECUTE;
 	uint64 newFlags = protection_to_entry_flags(attributes);
 
-	for (addr_t page = base; page < top; page += B_PAGE_SIZE) {
-		uint64* entry = _LookupEntry(page, false, NULL);
+	addr_t next;
+	for (addr_t page = base; page < top && page >= base; page = next) {
+		uint64* entry = _FindEntry(page, next);
 		if (entry == NULL)
 			continue;
 
