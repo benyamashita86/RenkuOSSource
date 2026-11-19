@@ -210,7 +210,11 @@ console_init(void)
 void
 Console::ClearScreen()
 {
-#ifdef __sparc__
+#if defined(__powerpc64__)
+	// The console is a terminal, on a serial line or emulated by the
+	// firmware: there are no words to steer it with, but escape sequences.
+	Write("\033[2J\033[H", 7);
+#elif defined(__sparc__)
 	// Send both a clear screen (for serial terminal) and a vertical form
 	// feed for on-screen console
 	Write("\014\033[2J", 5);
@@ -223,6 +227,10 @@ Console::ClearScreen()
 int32
 Console::Width()
 {
+#if defined(__powerpc64__)
+	// a terminal does not tell
+	return 80;
+#else
 	intptr_t columnCount;
 #ifdef __sparc__
 	if (of_interpret("screen-#columns", 0, 1, &columnCount) == OF_FAILED)
@@ -231,12 +239,16 @@ Console::Width()
 #endif
 		return 0;
 	return columnCount;
+#endif
 }
 
 
 int32
 Console::Height()
 {
+#if defined(__powerpc64__)
+	return 24;
+#else
 	intptr_t lineCount;
 #ifdef __sparc__
 	if (of_interpret("screen-#rows", 0, 1, &lineCount) == OF_FAILED)
@@ -245,13 +257,19 @@ Console::Height()
 #endif
 		return 0;
 	return lineCount;
+#endif
 }
 
 
 void
 Console::SetCursor(int32 x, int32 y)
 {
-#ifdef __sparc__
+#if defined(__powerpc64__)
+	char buffer[16];
+	int len = snprintf(buffer, sizeof(buffer),
+		"\033[%" B_PRId32 ";%" B_PRId32 "H", y + 1, x + 1);
+	Write(buffer, len);
+#elif defined(__sparc__)
 	char buffer[11];
 	int len = snprintf(buffer, sizeof(buffer),
 		"\033[%" B_PRId32 ";%" B_PRId32 "H", y, x);
@@ -274,7 +292,7 @@ Console::SetCursorVisible(bool visible)
 }
 
 
-#ifndef __sparc__
+#if !defined(__sparc__) && !defined(__powerpc64__)
 static int
 translate_color(int32 color)
 {
@@ -307,7 +325,7 @@ translate_color(int32 color)
 void
 Console::SetColors(int32 foreground, int32 background)
 {
-#ifdef __sparc__
+#if defined(__sparc__) || defined(__powerpc64__)
 	// Sadly it seems we can only get inverse video, nothing else seems to work
 	if (background != 0)
 		Write("\033[7m", 4);
@@ -350,6 +368,27 @@ translate_key(char escapeCode)
 }
 
 
+/*!	A serial line may hand out the escape sequence of a cursor key one
+	character at a time: gives the rest of it a moment to arrive.
+*/
+static ssize_t
+complete_escape_sequence(char* buffer, ssize_t bytesRead)
+{
+	if (buffer[0] != 27)
+		return bytesRead;
+
+	for (int32 tries = 0; bytesRead < 3 && tries < 1000; tries++) {
+		ssize_t more = sConsole.ReadAt(NULL, 0, buffer + bytesRead,
+			3 - bytesRead);
+		if (more < 0)
+			break;
+		bytesRead += more;
+	}
+
+	return bytesRead;
+}
+
+
 int
 console_wait_for_key(void)
 {
@@ -361,6 +400,8 @@ console_wait_for_key(void)
 		if (bytesRead < 0)
 			return 0;
 	} while (bytesRead == 0);
+
+	bytesRead = complete_escape_sequence(buffer, bytesRead);
 
 	// translate the ESC sequences for cursor keys
 	if (bytesRead == 3 && buffer[0] == 27 && buffer[1] == 91) {
@@ -384,6 +425,8 @@ console_check_for_key(void)
 	ssize_t bytesRead = sConsole.ReadAt(NULL, 0, buffer, 3);
 	if (bytesRead <= 0)
 		return 0;
+
+	bytesRead = complete_escape_sequence(buffer, bytesRead);
 
 	// translate the ESC sequences for cursor keys
 	if (bytesRead == 3 && buffer[0] == 27 && buffer[1] == 91) {
