@@ -227,6 +227,13 @@ IdentifyDevice(VirtioInputDevice* dev)
 		return kVirtioInputTablet;
 	}
 
+	// If relative x and y are available instead, this is a mouse.
+	if (QueryConfig(dev, kVirtioInputCfgEvBits, kVirtioInputEvRel, &config) == B_OK
+		&& IsBitSet(config.bitmap, config.size, kVirtioInputRelX)
+		&& IsBitSet(config.bitmap, config.size, kVirtioInputRelY)) {
+		return kVirtioInputMouse;
+	}
+
 	// If keys below BTN_MISC are available, this is a keyboard.
 	if (QueryConfig(dev, kVirtioInputCfgEvBits, kVirtioInputEvKey, &config) == B_OK) {
 		size_t bytes = min_c(config.size, kVirtioInputBtnMisc / 8);

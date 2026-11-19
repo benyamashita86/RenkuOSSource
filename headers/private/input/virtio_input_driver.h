@@ -20,6 +20,7 @@ enum VirtioInputType {
 	kVirtioInputUnknown = 0,
 	kVirtioInputTablet,
 	kVirtioInputKeyboard,
+	kVirtioInputMouse,
 };
 
 
