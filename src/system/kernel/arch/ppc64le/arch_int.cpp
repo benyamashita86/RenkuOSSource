@@ -382,12 +382,16 @@ handle_storage_exception(struct iframe* frame)
 		// be here
 		cpu_ent* cpu = &gCPU[smp_get_current_cpu()];
 		if (cpu->fault_handler != 0) {
+			debug_set_page_fault_info(address, frame->srr0,
+				isWrite ? DEBUG_PAGE_FAULT_WRITE : 0);
 			continue_at_function(frame, cpu->fault_handler);
 			frame->r[1] = cpu->fault_handler_stack_pointer;
 			return;
 		}
 
 		if (thread != NULL && thread->fault_handler != NULL) {
+			debug_set_page_fault_info(address, frame->srr0,
+				isWrite ? DEBUG_PAGE_FAULT_WRITE : 0);
 			continue_at_function(frame, (addr_t)thread->fault_handler);
 			return;
 		}
