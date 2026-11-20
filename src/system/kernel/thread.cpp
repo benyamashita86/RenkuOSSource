@@ -2059,6 +2059,10 @@ calling_match(void* _args, addr_t ip)
 	if (args->images)
 		search = image;
 
+	// not every address in an image has a symbol
+	if (search == NULL)
+		return false;
+
 	if (args->case_insensitive)
 		return strcasestr(search, args->pattern) != NULL;
 	return strstr(search, args->pattern) != NULL;
