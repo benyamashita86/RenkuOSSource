@@ -265,6 +265,11 @@ VirtioInputDevice::InitCheck()
 				snprintf(name, sizeof(name), "VirtIO Tablet %" B_PRId32, index);
 				handler.SetTo(new(std::nothrow) TabletHandler(this, name));
 				break;
+			case kVirtioInputMouse:
+				TRACE("Identified %s as a mouse\n", path.Path());
+				snprintf(name, sizeof(name), "VirtIO Mouse %" B_PRId32, index);
+				handler.SetTo(new(std::nothrow) MouseHandler(this, name));
+				break;
 			case kVirtioInputUnknown:
 				ERROR("Unrecognized device %s\n", path.Path());
 				break;
@@ -891,6 +896,159 @@ TabletHandler::_FillMessage(BMessage &msg, const TabletState &s)
 	msg.AddFloat("be:tablet_y", s.y);
 	msg.AddFloat("be:tablet_pressure", s.pressure);
 	return true;
+}
+
+
+//#pragma mark MouseHandler
+
+
+MouseHandler::MouseHandler(VirtioInputDevice* dev, const char* name)
+	:
+	VirtioInputHandler(dev, name, B_POINTING_DEVICE)
+{
+}
+
+
+void
+MouseHandler::Reset()
+{
+	memset(&fNewState, 0, sizeof(MouseState));
+	memcpy(&fState, &fNewState, sizeof(MouseState));
+	fLastClick = -1;
+	fLastClickBtn = -1;
+
+	get_click_speed(Ref()->name, &fClickSpeed);
+	TRACE("  fClickSpeed: %" B_PRIdBIGTIME "\n", fClickSpeed);
+}
+
+
+status_t
+MouseHandler::Control(uint32 command, BMessage* message)
+{
+	switch (command) {
+		case B_CLICK_SPEED_CHANGED: {
+			get_click_speed(Ref()->name, &fClickSpeed);
+			TRACE("  fClickSpeed: %" B_PRIdBIGTIME "\n", fClickSpeed);
+			return B_OK;
+		}
+	}
+	return VirtioInputHandler::Control(command, message);
+}
+
+
+void
+MouseHandler::PacketReceived(const VirtioInputPacket &pkt)
+{
+	switch (pkt.type) {
+		case kVirtioInputEvRel: {
+			switch (pkt.code) {
+				case kVirtioInputRelX:
+					fNewState.deltaX += pkt.value;
+					break;
+				case kVirtioInputRelY:
+					fNewState.deltaY += pkt.value;
+					break;
+				case kVirtioInputRelWheel:
+					fNewState.wheelY -= pkt.value;
+					break;
+			}
+			break;
+		}
+		case kVirtioInputEvKey: {
+			switch (pkt.code) {
+				case kVirtioInputBtnLeft:
+					SetBitTo(fNewState.buttons, 0, pkt.value != 0);
+					break;
+				case kVirtioInputBtnRight:
+					SetBitTo(fNewState.buttons, 1, pkt.value != 0);
+					break;
+				case kVirtioInputBtnMiddle:
+					SetBitTo(fNewState.buttons, 2, pkt.value != 0);
+					break;
+			}
+			break;
+		}
+		case kVirtioInputEvSyn: {
+			fState.when = system_time();
+
+			// how far the mouse has moved since the last report
+			if (fNewState.deltaX != 0 || fNewState.deltaY != 0) {
+				fState.deltaX = fNewState.deltaX;
+				fState.deltaY = fNewState.deltaY;
+				fNewState.deltaX = 0;
+				fNewState.deltaY = 0;
+				ObjectDeleter<BMessage> msg(
+					new(std::nothrow) BMessage(B_MOUSE_MOVED));
+				if (!msg.IsSet() || !_FillMessage(*msg.Get(), fState))
+					return;
+
+				if (Device()->EnqueueMessage(msg.Get()) >= B_OK)
+					msg.Detach();
+			}
+			fState.deltaX = 0;
+			fState.deltaY = 0;
+
+			// update buttons
+			for (int i = 0; i < 32; i++) {
+				if ((IsBitSet(fState.buttons, i)
+					!= IsBitSet(fNewState.buttons, i))) {
+					InvertBit(fState.buttons, i);
+
+					ObjectDeleter<BMessage> msg(new(std::nothrow) BMessage());
+					if (!msg.IsSet() || !_FillMessage(*msg.Get(), fState))
+						return;
+
+					if (IsBitSet(fState.buttons, i)) {
+						msg->what = B_MOUSE_DOWN;
+						if (i == fLastClickBtn
+							&& fState.when - fLastClick <= fClickSpeed)
+							fState.clicks++;
+						else
+							fState.clicks = 1;
+						fLastClickBtn = i;
+						fLastClick = fState.when;
+						msg->AddInt32("clicks", fState.clicks);
+					} else
+						msg->what = B_MOUSE_UP;
+
+					if (Device()->EnqueueMessage(msg.Get()) >= B_OK)
+						msg.Detach();
+				}
+			}
+
+			// update wheel
+			if (fState.wheelX != fNewState.wheelX
+				|| fState.wheelY != fNewState.wheelY) {
+				ObjectDeleter<BMessage> msg(
+					new(std::nothrow) BMessage(B_MOUSE_WHEEL_CHANGED));
+				if (!msg.IsSet()
+					|| msg->AddInt64("when", fState.when) < B_OK
+					|| msg->AddFloat("be:wheel_delta_x",
+						fNewState.wheelX - fState.wheelX) < B_OK
+					|| msg->AddFloat("be:wheel_delta_y",
+						fNewState.wheelY - fState.wheelY) < B_OK) {
+					return;
+				}
+
+				fState.wheelX = fNewState.wheelX;
+				fState.wheelY = fNewState.wheelY;
+				if (Device()->EnqueueMessage(msg.Get()) >= B_OK)
+					msg.Detach();
+			}
+			break;
+		}
+	}
+}
+
+
+bool
+MouseHandler::_FillMessage(BMessage &msg, const MouseState &s)
+{
+	// The device counts downwards, the system upwards.
+	return msg.AddInt64("when", s.when) >= B_OK
+		&& msg.AddInt32("buttons", s.buttons) >= B_OK
+		&& msg.AddInt32("x", s.deltaX) >= B_OK
+		&& msg.AddInt32("y", -s.deltaY) >= B_OK;
 }
 
 

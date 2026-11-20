@@ -32,6 +32,15 @@ struct TabletState {
 };
 
 
+struct MouseState {
+	bigtime_t when;
+	int32 deltaX, deltaY;
+	uint32 buttons;
+	int32 clicks;
+	int32 wheelX, wheelY;
+};
+
+
 class VirtioInputDevice : public BInputServerDevice
 {
 public:
@@ -135,6 +144,29 @@ private:
 private:
 			TabletState		fState;
 			TabletState		fNewState;
+			bigtime_t		fLastClick;
+			int				fLastClickBtn;
+
+			bigtime_t		fClickSpeed;
+};
+
+
+class MouseHandler : public VirtioInputHandler
+{
+public:
+							MouseHandler(VirtioInputDevice* dev,
+								const char* name);
+
+	virtual	void			Reset();
+	virtual	status_t		Control(uint32 command, BMessage* message);
+	virtual	void			PacketReceived(const VirtioInputPacket &pkt);
+
+private:
+	static	bool			_FillMessage(BMessage& msg, const MouseState& s);
+
+private:
+			MouseState		fState;
+			MouseState		fNewState;
 			bigtime_t		fLastClick;
 			int				fLastClickBtn;
 
