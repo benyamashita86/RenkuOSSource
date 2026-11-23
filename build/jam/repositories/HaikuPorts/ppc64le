@@ -13,6 +13,7 @@ RemotePackageRepository HaikuPorts
 	# repository architecture packages
 	# primary architecture (ppc64le)
 	bash-4.4.023-1
+	bc-1.07.1-2
 	coreutils-8.22-1
 	curl-7.40.0-1
 	curl_devel-7.40.0-1
@@ -25,10 +26,12 @@ RemotePackageRepository HaikuPorts
 	ncurses6_devel-6.0-1
 	gcc_syslibs_devel-8.3.0_2019_05_24-1
 	gcc_syslibs-8.3.0_2019_05_24-1
-	icu-57.1-2
-	icu_devel-57.1-2
+	icu74-74.1-6
+	icu74_devel-74.1-6
+	less-710-1
 	libsolv-0.3.0_haiku_2014_12_22-1
 	libsolv_devel-0.3.0_haiku_2014_12_22-1
+	zip-3.0-4
 	zlib-1.2.11-1
 	zlib_devel-1.2.11-1
 	libpng16-1.6.43-1
@@ -36,6 +39,7 @@ RemotePackageRepository HaikuPorts
 	:
 	# source package
 	bash
+	bc
 	binutils
 	bison
 	coreutils
@@ -45,7 +49,8 @@ RemotePackageRepository HaikuPorts
 	freetype
 	gcc
 	grep
-	icu
+	icu74
+	less
 	libsolv
 	m4
 	make
@@ -53,6 +58,7 @@ RemotePackageRepository HaikuPorts
 	python
 	sed
 	texinfo
+	zip
 	zlib
 	:
 	# debuginfo packages
