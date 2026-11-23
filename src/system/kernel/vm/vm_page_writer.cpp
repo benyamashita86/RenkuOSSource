@@ -984,6 +984,12 @@ ModifiedPageQueue::IsOverQuota(page_num_t additionalPages)
 		fLastReportedEstimatedWriteDuration = estimatedWriteDuration;
 	}
 
+	// Pages that are still to come only count while some are queued: writing
+	// those is what makes room. With none queued here nothing would ever
+	// bring this queue under its quota again, however long the caller waits.
+	if (fCount == 0)
+		additionalPages = 0;
+
 	bigtime_t additionalPagesDuration = fLastAveragePageWriteDuration * additionalPages;
 	if ((estimatedWriteDuration + additionalPagesDuration)
 			> PAGES_FLUSH_DURATION_LOCAL_QUOTA)
