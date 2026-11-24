@@ -107,6 +107,10 @@ input_thread(void* data)
 		uint64 results[HYPERCALL_RESULT_COUNT];
 		if (ppc64le_hypercall_results(H_GET_TERM_CHAR, kTerminal, 0, 0,
 				results) != H_SUCCESS || results[0] == 0) {
+			// Whoever writes more than the terminal layer has room for
+			// waits in there for it to be taken away, and does not get to
+			// do that itself.
+			send_output();
 			snooze(kPollInterval);
 			continue;
 		}
