@@ -1,7 +1,9 @@
 SubDir HAIKU_TOP src add-ons kernel drivers audio virtio ;
 
+SubDirC++Flags -fno-rtti ;
+
+UsePrivateHeaders audio drivers virtio ;
 UsePrivateKernelHeaders ;
-UsePrivateHeaders drivers virtio ;
 
 KernelAddon virtio_sound :
 	virtio_sound.cpp
