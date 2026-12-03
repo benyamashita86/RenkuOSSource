@@ -19,7 +19,6 @@
 #include <smp.h>
 #include <team.h>
 #include <thread.h>
-#include <tls.h>
 #include <vm/vm_types.h>
 #include <vm/VMAddressSpace.h>
 
@@ -140,18 +139,12 @@ status_t
 arch_thread_init_tls(Thread* thread)
 {
 	// The slots are right above the stack. Userland finds them through its
-	// thread pointer, r13.
+	// thread pointer, r13. The generic code fills them in, and keeps those of
+	// a forked thread, which already holds the thread-local storage of its
+	// parent.
 	thread->user_local_storage = thread->user_stack_base
 		+ thread->user_stack_size;
-
-	addr_t slots[TLS_FIRST_FREE_SLOT];
-	memset(slots, 0, sizeof(slots));
-	slots[TLS_BASE_ADDRESS_SLOT] = thread->user_local_storage;
-	slots[TLS_THREAD_ID_SLOT] = thread->id;
-	slots[TLS_USER_THREAD_SLOT] = (addr_t)thread->user_thread;
-
-	return user_memcpy((void*)thread->user_local_storage, slots,
-		sizeof(slots));
+	return B_OK;
 }
 
 
