@@ -4,7 +4,7 @@ RemotePackageRepository HaikuPorts
 	:
 	# architecture "any" packages
 	autoconf_archive-2024.10.16-1
-	bash_completion-2.14.0-1
+	bash_completion-2.18.0-1
 	build-1.5.0-1
 	build_python3.14-1.5.0-1
 	build_python310-1.5.0-1
@@ -26,8 +26,8 @@ RemotePackageRepository HaikuPorts
 	libunistring_doc-1.5-1
 	libxml2_doc-2.15.3-1
 	makefile_engine-r1~beta6_hrev59000-1
-	mako-1.3.5-1
-	mako_python310-1.3.5-1
+	mako_python3.14-1.4.3-1
+	mako_python310-1.4.3-1
 	meson-1.12.1-1
 	noto-20260201-1
 	noto_sans_cjk_jp-2.004-2
@@ -56,8 +56,7 @@ RemotePackageRepository HaikuPorts
 	six_python310-1.17.0-1
 	sounds_community_default-0.1-1
 	texi2html-1.82-2
-	tomli-2.0.1-6
-	tomli_python310-2.0.1-6
+	tomli_python310-2.5.0-1
 	typing_extensions_python3.14-4.12.2-3
 	typing_extensions_python310-4.12.2-3
 	vulkan_headers-1.4.369-3
@@ -96,9 +95,9 @@ RemotePackageRepository HaikuPorts
 	diffutils_debuginfo-3.12-1
 	doxygen-1.18.0-1
 	ed-1.22.4-1
-	expat-2.10.0-1
-	expat_debuginfo-2.10.0-1
-	expat_devel-2.10.0-1
+	expat-2.11.0-1
+	expat_debuginfo-2.11.0-1
+	expat_devel-2.11.0-1
 	fdk_aac-2.0.2-4
 	fdk_aac_debuginfo-2.0.2-4
 	fdk_aac_devel-2.0.2-4
@@ -317,9 +316,8 @@ RemotePackageRepository HaikuPorts
 	make-4.4.1-1
 	make_debuginfo-4.4.1-1
 	mandoc-1.14.6-4
-	markupsafe-2.1.3-3
-	markupsafe_python3.14-2.1.3-3
-	markupsafe_python310-2.1.3-3
+	markupsafe_python3.14-2.1.3-4
+	markupsafe_python310-2.1.3-4
 	mawk-1.3.4_20231126-1
 	mesa-22.0.5-4
 	mesa_debuginfo-22.0.5-4
@@ -425,7 +423,6 @@ RemotePackageRepository HaikuPorts
 	autoconf_archive
 	autoconf
 	automake
-	bash_completion
 	bash
 	bc
 	binutils
@@ -517,7 +514,6 @@ RemotePackageRepository HaikuPorts
 	tar
 	texinfo
 	tiff
-	tomli
 	unzip
 	wget
 	wheel
