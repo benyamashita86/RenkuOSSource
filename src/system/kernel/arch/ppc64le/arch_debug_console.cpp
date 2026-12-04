@@ -14,10 +14,11 @@
 #include <arch_hypercall.h>
 #include <boot/kernel_args.h>
 #include <kernel.h>
+#include <libfdt.h>
 
 
-// The unit address of the virtual terminal. 0 selects the default one.
-// TODO: get it from the device tree.
+// The unit address of the virtual terminal. 0 selects the default one, which
+// serves until the device tree has named the one the firmware booted with.
 static uint64 sTerminal = 0;
 
 // what the hypervisor has handed out and nobody has asked for yet
@@ -124,6 +125,31 @@ arch_debug_serial_early_boot_message(const char* string)
 status_t
 arch_debug_console_init(kernel_args* args)
 {
+	// The firmware records the console it booted with. When that is a virtual
+	// terminal, its unit address is what the hypervisor knows it by.
+	const void* fdt = args->arch_args.fdt.Pointer();
+	if (fdt == NULL)
+		return B_OK;
+
+	int chosen = fdt_path_offset(fdt, "/chosen");
+	if (chosen < 0)
+		return B_OK;
+
+	const char* path = (const char*)fdt_getprop(fdt, chosen,
+		"linux,stdout-path", NULL);
+	if (path == NULL)
+		return B_OK;
+
+	int node = fdt_path_offset(fdt, path);
+	if (node < 0 || fdt_node_check_compatible(fdt, node, "hvterm1") != 0)
+		return B_OK;
+
+	int length;
+	const uint32* reg = (const uint32*)fdt_getprop(fdt, node, "reg", &length);
+	if (reg == NULL || length < (int)sizeof(uint32))
+		return B_OK;
+
+	sTerminal = fdt32_to_cpu(reg[0]);
 	return B_OK;
 }
 
